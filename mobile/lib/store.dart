@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'request.dart';
+import 'connection.dart';
+import 'http_client.dart' if (dart.library.io) 'http_client_io.dart';
 
 final class StoreError implements Exception {
   const StoreError(this.message);
@@ -16,11 +18,13 @@ final class StoreError implements Exception {
 
 class RepairStore extends ChangeNotifier {
   RepairStore({SharedPreferencesAsync? preferences, http.Client? client})
-    : _prefs = preferences ?? SharedPreferencesAsync(),
-      _client = client ?? http.Client();
+      : _prefs = preferences ?? SharedPreferencesAsync(),
+        _client = client ?? createClient();
   final SharedPreferencesAsync _prefs;
   final http.Client _client;
   static const storageKey = 'repairpro.demo.v1';
+  static const _addressKey = 'repairpro.server.address';
+  String preferredAddress = defaultApi;
   List<RepairRequest> _demo = [], _live = [];
   int _lastId = 103;
   Uri? _endpoint;
@@ -32,6 +36,10 @@ class RepairStore extends ChangeNotifier {
   List<RepairRequest> get requests => List.unmodifiable(online ? _live : _demo);
 
   Future<void> load() async {
+    final savedAddress = await _prefs.getString(_addressKey);
+    if (savedAddress != null && serverAddress(savedAddress) != null) {
+      preferredAddress = savedAddress;
+    }
     final raw = await _prefs.getString(storageKey);
     if (raw == null) {
       final seeds = demoRequests(DateTime.now());
@@ -96,10 +104,13 @@ class RepairStore extends ChangeNotifier {
         throw StoreError(data['error'] as String? ?? 'Сұрау орындалмады.');
       }
       if (!kIsWeb && action == 'login') {
-        final cookie = response.headers['set-cookie']?.split(';').first;
-        if (cookie == null || cookie.isEmpty)
+        // Apache can send the initial and regenerated session IDs in order.
+        // package:http combines those Set-Cookie fields into a single string.
+        final sessionCookies = RegExp(r'(?:^|,)\s*(PHPSESSID=[^;,\s]+)')
+            .allMatches(response.headers['set-cookie'] ?? '');
+        if (sessionCookies.isEmpty)
           throw const StoreError('Сервер сессияны ашпады.');
-        _cookie = cookie;
+        _cookie = sessionCookies.last.group(1)!;
       }
       return data;
     } on StoreError {
@@ -112,13 +123,12 @@ class RepairStore extends ChangeNotifier {
   }
 
   static Uri? serverAddress(String input) {
-    final url = Uri.tryParse(input.trim());
+    final url = Uri.tryParse(expandLaptopAddress(input));
     if (url == null ||
         url.host.isEmpty ||
         url.userInfo.isNotEmpty ||
         url.hasQuery ||
-        url.hasFragment)
-      return null;
+        url.hasFragment) return null;
     final local = [
       'localhost',
       '127.0.0.1',
@@ -145,6 +155,11 @@ class RepairStore extends ChangeNotifier {
         });
         _accept(data);
         _endpoint = url;
+        preferredAddress = url.toString();
+        // Server access succeeds even if the optional address preference fails.
+        try {
+          await _prefs.setString(_addressKey, preferredAddress);
+        } catch (_) {}
       });
   void _forgetSession() {
     _endpoint = null;
@@ -154,15 +169,15 @@ class RepairStore extends ChangeNotifier {
   }
 
   Future<void> logout() => _during(() async {
-    try {
-      if (online) await _call(_endpoint!, 'logout', {});
-    } finally {
-      _forgetSession();
-    }
-  });
+        try {
+          if (online) await _call(_endpoint!, 'logout', {});
+        } finally {
+          _forgetSession();
+        }
+      });
   Future<void> refresh() => _during(() async {
-    if (online) _accept(await _call(_endpoint!, 'list', {}));
-  });
+        if (online) _accept(await _call(_endpoint!, 'list', {}));
+      });
   RepairRequest _editable(int id) {
     final item = requests.where((r) => r.id == id).firstOrNull;
     if (item == null || !item.editable)
@@ -173,8 +188,7 @@ class RepairStore extends ChangeNotifier {
   Future<void> save(String device, String problem, DateTime? date, {int? id}) =>
       _during(() async {
         final existing = id == null ? null : _editable(id);
-        final error =
-            validateDevice(device) ??
+        final error = validateDevice(device) ??
             validateProblem(problem) ??
             validateDate(
               date,
@@ -209,13 +223,13 @@ class RepairStore extends ChangeNotifier {
         }
       });
   Future<void> remove(int id) => _during(() async {
-    _editable(id);
-    if (online) {
-      _accept(await _call(_endpoint!, 'delete', {'id': id}));
-    } else {
-      await _persist(_demo.where((r) => r.id != id).toList(), _lastId);
-    }
-  });
+        _editable(id);
+        if (online) {
+          _accept(await _call(_endpoint!, 'delete', {'id': id}));
+        } else {
+          await _persist(_demo.where((r) => r.id != id).toList(), _lastId);
+        }
+      });
   @override
   void dispose() {
     _client.close();

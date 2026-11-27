@@ -46,6 +46,15 @@ function clientLogin(PDO $pdo, array $input): void
     if (!session_regenerate_id(true)) {
         throw new RuntimeException('Session regeneration failed');
     }
+    // Apache may keep the temporary pre-login ID as well as the rotated ID.
+    // This endpoint owns its session cookie; publish only the final authenticated ID.
+    header_remove('Set-Cookie');
+    $cookie = session_get_cookie_params();
+    $cookie['expires'] = $cookie['lifetime'] > 0 ? time() + $cookie['lifetime'] : 0;
+    unset($cookie['lifetime']);
+    if (!setcookie(session_name(), session_id(), $cookie)) {
+        throw new RuntimeException('Session cookie unavailable');
+    }
     $_SESSION['repairpro_mobile_client_id'] = (int) $user['id'];
 }
 

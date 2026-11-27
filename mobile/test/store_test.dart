@@ -158,6 +158,27 @@ void main() {
   });
 
   test(
+      'Apache session rotation uses the final PHP session ID on the next POST',
+      () async {
+    final client = MockClient((request) async {
+      final login = jsonDecode(request.body)['action'] == 'login';
+      if (!login) expect(request.headers['cookie'], 'PHPSESSID=new-id');
+      return http.Response('{"ok":true,"name":"QA","requests":[]}', 200,
+          headers: login
+              ? {'set-cookie': 'PHPSESSID=old-id; Path=/; Secure, '
+                    'PHPSESSID=new-id; Path=/; Secure, '
+                    'other=ignored; Expires=Thu, 01 Jan 2037 00:00:00 GMT'}
+              : {});
+    });
+    final store = RepairStore(client: client);
+    addTearDown(store.dispose);
+    await store.load();
+    await store.login('https://repair.example/mobile_api.php', 'qa', 'test');
+    await store.refresh();
+    expect(store.online, isTrue);
+  });
+
+  test(
       'legacy undated ticket can be updated remotely while retaining its null date',
       () async {
     final fixture = {

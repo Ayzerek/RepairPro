@@ -78,6 +78,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_msg'])) {
 $stmt = $pdo->prepare("SELECT * FROM requests WHERE client_id = ? ORDER BY created_at DESC");
 $stmt->execute([$user_id]);
 $requests = $stmt->fetchAll();
+$hasOffers = $requests && (bool)$pdo->query(
+    "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'offers'"
+)->fetchColumn();
 
 // Р•СЃРµРїС‚С–Рє СЃС‚Р°С‚РёСЃС‚РёРєР°
 $total_reqs = count($requests);
@@ -308,11 +311,11 @@ function getStepIndex($status) {
                     ?>
                         <div class="border rounded-4 p-3 mb-4 bg-light shadow-sm">
                             <div class="d-flex justify-content-between align-items-center mb-2">
-                                <h6 class="fw-bold text-dark fs-5 m-0">#<?=$req['id']?> <?=htmlspecialchars($req['device_type'])?></h6>
+                                <h6 class="fw-bold text-dark fs-5 m-0">#<?=$req['id']?> <?=htmlspecialchars($req['device'] ?? $req['device_type'] ?? '')?></h6>
                                 <span class="badge bg-primary px-3 py-2 rounded-pill fs-7"><?=$req['status']?></span>
                             </div>
 
-                            <p class="small text-secondary mb-2"><strong>РђТ›Р°СѓР»С‹Т“С‹:</strong> <?=htmlspecialchars($req['description'])?></p>
+                            <p class="small text-secondary mb-2"><strong>РђТ›Р°СѓР»С‹Т“С‹:</strong> <?=htmlspecialchars($req['problem'] ?? $req['description'] ?? '')?></p>
 
                             <?php if ($req['bring_date']): ?>
                                 <p class="small text-danger fw-semibold mb-2"><i class="fa-solid fa-clock me-1"></i>РЎРµСЂРІРёСЃРєРµ Р°Р»С‹Рї РєРµР»Сѓ РєТЇРЅС–: <?=date('d.m.Y H:i', strtotime($req['bring_date']))?></p>
@@ -342,12 +345,12 @@ function getStepIndex($status) {
                                 </div>
                             </div>
 
-                            <?php if ($req['image_path']): ?>
+                            <?php if (!empty($req['image_path'])): ?>
                                 <a href="<?=$req['image_path']?>" target="_blank" class="btn btn-sm btn-outline-info rounded-pill my-1"><i class="fa-solid fa-image me-1"></i>РЎСѓСЂРµС‚С‚С– Р°С€Сѓ</a>
                             <?php endif; ?>
 
                             <!-- Р­РўРђРџ 1: РЁРµР±РµСЂР»РµСЂ Т±СЃС‹РЅС‹СЃС‹ -->
-                            <?php if ($req['status'] === 'Р–Р°ТЈР°'):
+                            <?php if ($hasOffers && $req['status'] === 'Р–Р°ТЈР°'):
                                 $offers = $pdo->prepare("SELECT o.*, u.full_name FROM offers o JOIN users u ON o.master_id = u.id WHERE request_id = ?");
                                 $offers->execute([$req['id']]);
                                 $all_offers = $offers->fetchAll();

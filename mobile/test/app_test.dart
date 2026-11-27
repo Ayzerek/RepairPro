@@ -55,7 +55,34 @@ void main() {
     expect(find.text('Сервиске шолу'), findsOneWidget);
     expect(find.text('Демо режим'), findsOneWidget);
     expect(find.text('Lenovo IdeaPad 5'), findsOneWidget);
-    expect(find.text('Дайын немесе берілген: 1'), findsOneWidget);
+    expect(find.text('Белсенді'), findsOneWidget);
+    expect(find.text('Аяқталған'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('9 500 тг'), findsOneWidget);
+  });
+
+  testWidgets('TC11 · dashboard filters combine with search at phone width',
+      (tester) async {
+    await startApp(tester);
+    tester.view.physicalSize = const Size(320, 620);
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Аяқталған');
+    expect(find.text('1 өтінім'), findsOneWidget);
+    expect(find.text('Canon PIXMA G3411'), findsOneWidget);
+    expect(find.text('Lenovo IdeaPad 5'), findsNothing);
+    await tester.enterText(find.byType(TextFormField), 'Lenovo');
+    await tester.pumpAndSettle();
+    expect(find.text('Өтінім табылмады.'), findsOneWidget);
+    await press(tester, find.byKey(const ValueKey('filter-active')));
+    expect(find.text('Lenovo IdeaPad 5'), findsOneWidget);
+    expect(find.text('Canon PIXMA G3411'), findsNothing);
+    await tester.enterText(find.byType(TextFormField), '');
+    await tester.pumpAndSettle();
+    expect(find.text('2 өтінім'), findsOneWidget);
+    await press(tester, find.byKey(const ValueKey('filter-all')));
+    expect(find.text('3 өтінім'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('TC02 · enter device, description and choose the arrival date',
