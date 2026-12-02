@@ -30,7 +30,7 @@ function rpAccountIdentity(PDO $pdo, array $account): ?array
     return [$viewer, $proof];
 }
 
-function rpPasswordLogin(PDO $pdo, string $email, string $password): ?array
+function rpPasswordLogin(PDO $pdo, string $email, string $password, ?string $requiredRole = null): ?array
 {
     if ($email === '' || $password === '') return null;
     if (session_status() !== PHP_SESSION_ACTIVE) session_start();
@@ -52,6 +52,7 @@ function rpPasswordLogin(PDO $pdo, string $email, string $password): ?array
     $identity = rpAccountIdentity($pdo, $account);
     if ($identity === null) return null;
     [$viewer, $proof] = $identity;
+    if ($requiredRole !== null && $viewer['role'] !== $requiredRole) return null;
     if (!session_regenerate_id(true)) throw new RuntimeException('Session rotation failed');
     $_SESSION = ['user_id' => $viewer['id'], 'full_name' => $viewer['full_name'], 'role' => $viewer['role'],
         'rp_web_login' => ['id' => $viewer['id'], 'proof' => $proof]];
