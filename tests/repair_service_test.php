@@ -2,6 +2,10 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/repair_service.php';
 
+set_error_handler(static function (int $level, string $message, string $file, int $line): void {
+    throw new ErrorException($message, 0, $level, $file, $line);
+}, E_WARNING | E_NOTICE);
+
 // This integration test accepts only a randomly named test schema prepared by its runner.
 $pdo = new PDO(getenv('REPAIR_TEST_DSN'), 'root', getenv('REPAIR_TEST_PASSWORD'), [
     PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false,

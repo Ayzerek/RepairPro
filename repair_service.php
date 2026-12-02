@@ -56,7 +56,7 @@ function repairText(mixed $value, int $min, int $max, string $label): string
 {
     $value = is_string($value) ? trim($value) : '';
     if (!preg_match('/\A.{'.$min.','.$max.'}\z/usD',$value)) {
-        throw new RepairServiceError("$label ($min–$max таңба).",422);
+        throw new RepairServiceError("$label ({$min}–{$max} таңба).",422);
     }
     return $value;
 }
