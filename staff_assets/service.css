@@ -17,9 +17,9 @@
 .service-main input[readonly] { background: #f4f6ed; color: var(--ink); }
 .service-main [data-invite-link] { font-family: Consolas, monospace!important; font-size: 13px!important; }
 .service-main textarea { resize: vertical; }
-.service-main form button, .service-main #qr-start, .service-main #qr-stop, .service-main [data-copy-invite] { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 42px; background: var(--green); color: white; border: 1px solid var(--green); border-radius: 8px; padding: 9px 15px; font-weight: 600; cursor: pointer; }
+.service-main form button, .service-main #qr-start, .service-main #qr-stop, .service-main #qr-image, .service-main [data-copy-invite] { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 42px; background: var(--green); color: white; border: 1px solid var(--green); border-radius: 8px; padding: 9px 15px; font-weight: 600; cursor: pointer; }
 .service-main form button:hover, .service-main #qr-start:hover { background: #0a503c; color: white; }
-.service-main .secondary, .service-main #qr-stop, .service-main [data-copy-invite] { background: #e6eedf; color: #274f38; border-color: #d1deca; }
+.service-main .secondary, .service-main #qr-stop, .service-main #qr-image, .service-main [data-copy-invite] { background: #e6eedf; color: #274f38; border-color: #d1deca; }
 .service-main .danger-btn { background: #fbf3ef; color: #874532; border-color: #dec5bc; }
 .service-main .danger-btn:hover { background: #f5e3da; color: #692e1e; }
 .service-main .notice { background: #e1f1de; color: #255a39; border: 1px solid #b9d4b9; border-radius: 8px; padding: 12px 15px; margin: 0 0 16px; }

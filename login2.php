@@ -1,64 +1,19 @@
 <?php
-require_once 'db2.php';
-
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+declare(strict_types=1);
+require_once __DIR__.'/db2.php';
+require_once __DIR__.'/auth.php';
 
 $error = '';
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = trim($_POST['email'] ?? '');
-    $password = trim($_POST['password'] ?? '');
-
-    // Дайын админ логині мен паролі
-    $admin_email = 'admin@gmail.com';
-    $admin_password = 'Admin123';
-
-    if ($email === $admin_email && $password === $admin_password) {
-
-        session_regenerate_id(true);
-
-        $_SESSION['user_id'] = 1;
-        $_SESSION['full_name'] = 'Администратор';
-        $_SESSION['role'] = 'admin';
-
-        header('Location: admin2.php');
+    $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+    $viewer = rpPasswordLogin($pdo, $email, $password);
+    if ($viewer) {
+        $home = ['admin' => 'admin2.php', 'master' => 'master2.php', 'client' => 'client2.php'];
+        header('Location: ' . $home[$viewer['role']], true, 302);
         exit;
     }
-
-    // Қалған қолданушыларды дерекқордан тексеру
-    if (!empty($email) && !empty($password)) {
-        $stmt = $pdo->prepare("SELECT * FROM users WHERE email = ?");
-        $stmt->execute([$email]);
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (
-            $user &&
-            ($password === $user['password'] ||
-            password_verify($password, $user['password']))
-        ) {
-            session_regenerate_id(true);
-
-            $_SESSION['user_id'] = $user['id'];
-            $_SESSION['full_name'] = $user['full_name'];
-            $_SESSION['role'] = $user['role'];
-
-            if ($user['role'] === 'admin') {
-                header('Location: admin2.php');
-            } elseif ($user['role'] === 'master') {
-                header('Location: master2.php');
-            } else {
-                header('Location: client2.php');
-            }
-            exit;
-        } else {
-            $error = 'Email немесе пароль қате!';
-        }
-    } else {
-        $error = 'Барлық өрістерді толтырыңыз!';
-    }
+    $error = 'Электрондық пошта немесе құпиясөз қате.';
 }
-
 $authRegister = false;
-require __DIR__ . '/auth_view.php';
+require __DIR__.'/auth_view.php';

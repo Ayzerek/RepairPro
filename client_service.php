@@ -4,19 +4,10 @@ require_once __DIR__ . '/db2.php';
 require_once __DIR__ . '/repair_service.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); }
-if (empty($_SESSION['user_id']) || !in_array($_SESSION['role'] ?? '', ['client','user'], true)) {
-    header('Location: login2.php', true, 303);
-    exit;
-}
+$viewer = rpRequireRoles($pdo, ['client']);
 header('Cache-Control: private, no-store');
 header('Referrer-Policy: same-origin');
-$clientId = (int) $_SESSION['user_id'];
-try {
-    repairCheckClient($pdo, $clientId);
-} catch (RepairServiceError $e) {
-    http_response_code(403);
-    exit('Сессия аяқталды. <a href="login2.php">Қайта кіріңіз.</a>');
-}
+$clientId = (int)$viewer['id'];
 $_SESSION['rp_service_csrf'] ??= bin2hex(random_bytes(32));
 $csrf = $_SESSION['rp_service_csrf'];
 

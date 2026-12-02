@@ -32,7 +32,6 @@ if (!$authRegister) { require_once __DIR__.'/desktop_assets/carousel.php'; }
       <label>Электрондық пошта<input type="email" name="email" autocomplete="<?= $authRegister ? 'email' : 'username' ?>" placeholder="aty@example.kz" required value="<?= $escape($old('email')) ?>"></label>
       <?php if ($authRegister): ?><label>Телефон нөмірі<input type="tel" name="phone" autocomplete="tel" placeholder="+7 700 000 00 00" value="<?= $escape($old('phone')) ?>"></label><?php endif; ?>
       <label for="auth-password">Құпиясөз</label><div class="pass" style="margin-top:-12px"><input id="auth-password" type="password" name="password" autocomplete="<?= $authRegister ? 'new-password' : 'current-password' ?>" required><button hidden type="button" class="reveal" aria-controls="auth-password" aria-pressed="false">Көрсету</button></div>
-      <?php if ($authRegister): ?><label>Аккаунт түрі<select name="role"><option value="client">Клиент</option><option value="master" <?= $old('role') === 'master' ? 'selected' : '' ?>>Шебер</option></select></label><?php endif; ?>
       </div>
       <button class="auth-submit" type="submit"><?= $authRegister ? 'Тіркелу' : 'Кіру' ?><span aria-hidden="true">→</span></button>
     </form><?php endif; ?></div>

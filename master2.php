@@ -2,14 +2,9 @@
 require_once 'db2.php';
 require_once __DIR__ . '/repair_service.php';
 
-if (session_status() !== PHP_SESSION_ACTIVE) session_start();
-
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'master') {
-    header('Location: login2.php');
-    exit;
-}
-
-$master_id = $_SESSION['user_id'];
+require_once __DIR__.'/auth.php';
+$viewer = rpRequireRoles($pdo, ['master']);
+$master_id = $viewer['id'];
 $message = '';
 
 $hasOffers = (bool)$pdo->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'offers'")->fetchColumn();
@@ -234,7 +229,7 @@ $inventory_items = $inventory_stmt->fetchAll();
                                             <?php endif; ?>
 
                                             <div class="d-flex justify-content-between align-items-center mt-2">
-                                                <a href="act2.php?id=<?=$req['id']?>" target="_blank" class="btn btn-sm btn-outline-dark"><i class="fa-solid fa-file-invoice me-1"></i>Акт</a>
+                                                <a href="act2.php?id=<?=(int)$req['id']?>" target="_blank" rel="noopener" class="btn btn-sm btn-outline-dark"><i class="fa-solid fa-file-invoice me-1"></i>Акт</a>
                                                 <?php if ($hasMessages): ?><a href="master2.php?chat=<?=$req['id']?>" class="btn btn-sm btn-primary"><i class="fa-solid fa-comments me-1"></i>Чат</a><?php endif; ?>
                                                 <?php if (!in_array($req['status'], ['Дайын','Клиентке берілді'], true)): ?>
                                                     <a href="master2.php?finish_req=<?=$req['id']?>" class="btn btn-sm btn-success fw-bold"><i class="fa-solid fa-check me-1"></i>Дайын ету</a>

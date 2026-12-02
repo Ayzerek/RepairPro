@@ -1,0 +1,12 @@
+Options -Indexes
+DirectoryIndex login2.php
+
+RewriteEngine On
+# Keep source, local backups and CLI migrations outside the public application.
+RewriteRule (?:^|/)\.git(?:/|$) - [R=404,L,NC]
+RewriteRule ^(?:migrations|tests|tools)(?:/|$) - [R=404,L,NC]
+RewriteRule ^(?:README\.md|docs/.*\.md)$ - [R=404,L,NC]
+RewriteRule ^(?:client2_backup\.php|db(?:\.example|2)\.php)(?:/|$) - [R=404,L,NC]
+RewriteRule (?:^|/)(?:\.env(?:\.[^/]*)?|\.gitignore)$ - [R=404,L,NC]
+RewriteRule \.(?:sql|bak|old|orig|save|py)(?:/|$) - [R=404,L,NC]
+RewriteRule ^uploads/.*\.(?:php[0-9]*|phtml|phar)(?:/|$) - [R=404,L,NC]

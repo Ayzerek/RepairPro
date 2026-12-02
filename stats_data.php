@@ -14,10 +14,11 @@ try {
     require __DIR__.'/db2.php';
     if (session_status() !== PHP_SESSION_ACTIVE) session_start();
     require_once __DIR__.'/repair_service.php';
-    $id = (int)($_SESSION['user_id'] ?? 0);
-    $role = $_SESSION['role'] ?? '';
-    if (!$id || !is_string($role)) throw new RepairServiceError('Кабинетке қайта кіріңіз.', 401);
-    repairCheckRole($pdo, $id, $role);
+    $wasSignedIn = !empty($_SESSION['user_id']);
+    $viewer = rpWebUser($pdo);
+    if (!$viewer) throw new RepairServiceError('Кабинетке қайта кіріңіз.', $wasSignedIn ? 403 : 401);
+    $id = (int)$viewer['id'];
+    $role = $viewer['role'];
     session_write_close();
 
     $period = $_GET['days'] ?? '7';
@@ -31,7 +32,7 @@ try {
     $scope = match ($role) {
         'admin' => '',
         'master' => ' AND master_id = ?',
-        'client','user' => ' AND client_id = ?',
+        'client' => ' AND client_id = ?',
     };
     $args = [$start->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s')];
     if ($scope !== '') $args[] = $id;

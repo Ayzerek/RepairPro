@@ -32,15 +32,38 @@ function readInput(): array
     return (array) $input;
 }
 
+// Legacy API-only installations have no staff registry. Ordinary client access still works there.
+function mobileClientGrant(PDO $pdo, array $user): ?string
+{
+    if (in_array($user['role'], ['client','user'], true)) return 'client';
+    if ($user['role'] !== 'admin') return null;
+    try {
+        $query = $pdo->prepare("SELECT grant_key FROM repair_staff_access WHERE user_id=? AND owner_slot=1 AND role='admin' AND retain_mobile_client=1");
+        $query->execute([$user['id']]);
+        $grant = $query->fetchColumn();
+        return is_string($grant) && strlen($grant)===64 ? $grant : null;
+    } catch (PDOException $e) {
+        if (!in_array($e->getCode(), ['42S02','42S22'], true)) throw $e;
+        return null;
+    }
+}
+
+function mobileSessionProof(array $row, string $grant): string
+{
+    return hash('sha256', $row['id'] . "\0" . $row['password'] . "\0" . $grant);
+}
+
 function clientLogin(PDO $pdo, array $input): void
 {
     $email = is_string($input['email'] ?? null) ? trim($input['email']) : '';
     $password = $input['password'] ?? null;
-    $sql = "SELECT id, password FROM users WHERE email = ? AND role IN ('client', 'user')";
+    $sql = "SELECT id, password, role FROM users WHERE email = ?";
     $stmt = $pdo->prepare($sql);
     $stmt->execute([$email]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$user || !is_string($password) || !password_verify($password, $user['password'])) {
+    $grant = $user && is_string($password) && password_verify($password, $user['password'])
+        ? mobileClientGrant($pdo, $user) : null;
+    if ($grant === null) {
         throw new MobileApiError('Электрондық пошта немесе құпиясөз қате.', 401);
     }
     if (!session_regenerate_id(true)) {
@@ -56,17 +79,22 @@ function clientLogin(PDO $pdo, array $input): void
         throw new RuntimeException('Session cookie unavailable');
     }
     $_SESSION['repairpro_mobile_client_id'] = (int) $user['id'];
+    $_SESSION['repairpro_mobile_proof'] = mobileSessionProof($user, $grant);
 }
 
 function clientDetails(PDO $pdo): array
 {
-    $stmt = $pdo->prepare("SELECT id, full_name FROM users WHERE id = ? AND role IN ('client', 'user')");
+    $stmt = $pdo->prepare("SELECT id, full_name, role, password FROM users WHERE id = ?");
     $stmt->execute([$_SESSION['repairpro_mobile_client_id'] ?? 0]);
     $client = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$client) {
+    $grant = $client ? mobileClientGrant($pdo, $client) : null;
+    $proof = $_SESSION['repairpro_mobile_proof'] ?? null;
+    // Older mobile sessions carried only the ID. They remain valid only for ordinary clients.
+    if ($grant === null || ($proof === null ? $grant !== 'client' :
+        !is_string($proof) || !hash_equals(mobileSessionProof($client,$grant),$proof))) {
         throw new MobileApiError('Жалғастыру үшін жүйеге кіріңіз.', 401);
     }
-    return $client;
+    return ['id'=>$client['id'], 'full_name'=>$client['full_name']];
 }
 
 function requestColumns(PDO $pdo): array
@@ -166,7 +194,7 @@ function updateRequest(PDO $pdo, int $clientId, array $input, array $columns): v
 function handleRequest(PDO $pdo, array $input): array
 {
     if ($input['action'] === 'login') {
-        unset($_SESSION['repairpro_mobile_client_id']);
+        unset($_SESSION['repairpro_mobile_client_id'], $_SESSION['repairpro_mobile_proof']);
         clientLogin($pdo, $input);
     }
     $client = clientDetails($pdo);
@@ -209,7 +237,7 @@ try {
         throw new RuntimeException('Session unavailable');
     }
     if ($input['action'] === 'logout') {
-        unset($_SESSION['repairpro_mobile_client_id']);
+        unset($_SESSION['repairpro_mobile_client_id'], $_SESSION['repairpro_mobile_proof']);
         $response = ['ok' => true];
     } else {
         // Some existing db2.php files print connection errors and exit during loading.

@@ -5,12 +5,13 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-if (
-    empty($_SESSION['user_id']) ||
-    ($_SESSION['role'] ?? '') !== 'admin'
-) {
-    header('Location: login2.php');
-    exit;
+require_once __DIR__.'/auth.php';
+header('Cache-Control: private, no-store, max-age=0');
+$owner = rpWebUser($pdo);
+if (!$owner || $owner['role'] !== 'admin') {
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=utf-8');
+    exit('Бет табылмады.');
 }
 
 function h($v) {
@@ -71,12 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = (int)($_POST['id'] ?? 0);
                 $master = (int)($_POST['master_id'] ?? 0);
 
-                $s = $pdo->prepare(
-                    "SELECT id FROM users WHERE id=? AND role='master'"
-                );
-                $s->execute([$master]);
-
-                if ($id <= 0 || !$s->fetch()) {
+                if ($id <= 0 || !rpApprovedStaff($pdo, $master, 'master')) {
                     throw new Exception('Мастер табылмады');
                 }
 
@@ -124,7 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      VALUES(?,?,NOW())"
                 );
                 $s->execute([
-                    $_SESSION['user_id'],
+                    $owner['id'],
                     $action
                 ]);
             } catch (PDOException $ignored) {
@@ -142,11 +138,14 @@ $totalOrders = (int)$pdo->query("SELECT COUNT(*) FROM requests")->fetchColumn();
 $newOrders = (int)$pdo->query("SELECT COUNT(*) FROM requests WHERE status='Жаңа'")->fetchColumn();
 $doneOrders = (int)$pdo->query("SELECT COUNT(*) FROM requests WHERE status IN ('Дайын','Клиентке берілді')")->fetchColumn();
 $totalClients = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role='client'")->fetchColumn();
-$totalMasters = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role='master'")->fetchColumn();
+
 
 $masters = $pdo->query(
-    "SELECT id,full_name,email,phone FROM users WHERE role='master' ORDER BY id DESC"
+    "SELECT u.id,u.full_name,u.email,u.phone FROM users u
+     JOIN repair_staff_access a ON a.user_id=u.id AND a.role=u.role
+     WHERE u.role='master' ORDER BY u.id DESC"
 )->fetchAll(PDO::FETCH_ASSOC);
+$totalMasters = count($masters);
 
 $clients = $pdo->query(
     "SELECT id,full_name,email,phone FROM users WHERE role='client' ORDER BY id DESC"
@@ -213,10 +212,11 @@ $localDate = $today->format('j').' '.$months[(int)$today->format('n') - 1].' '.$
 <!doctype html>
 <html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?=h($titles[$page])?> · RepairPro</title>
-<link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/admin.css"><script src="desktop_assets/staff-nav.js" defer></script>
+<link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/admin.css"><script src="desktop_assets/staff-nav.js" defer></script><script src="desktop_assets/session-history.js" defer></script>
+<?php if ($page==='reports'): ?><link rel="stylesheet" href="desktop_assets/paper.css"><?php endif ?>
 <?php if ($page==='dashboard'): ?><link rel="stylesheet" href="desktop_assets/stats.css"><script defer src="desktop_assets/stats.js"></script><?php endif ?>
 </head><body class="staff-app"><div class="staff-layout">
-<?php rpStaffSidebar($groups, $page, '?page=dashboard', 'Әкімші кабинеті', 'login2.php', 'Шығу'); ?>
+<?php rpStaffSidebar($groups, $page, '?page=dashboard', 'Әкімші кабинеті', 'logout2.php', 'Шығу'); ?>
 <main class="staff-main"><div class="staff-crumb"><span>RepairPro <i>/</i> Әкімші кабинеті</span><time datetime="<?=h($today->format('Y-m-d'))?>"><?=rpStaffIcon('schedule')?> <?=h($localDate)?></time></div>
 <header class="staff-title"><h1><?=h($titles[$page])?></h1>
 <?php if ($page==='dashboard'): ?><a class="action" href="staff_service.php?view=intake"><?=rpStaffIcon('intake')?> QR арқылы қабылдау</a><?php endif ?>
@@ -285,7 +285,7 @@ $localDate = $today->format('j').' '.$months[(int)$today->format('n') - 1].' '.$
 <?php endforeach; if (!$inventory) noRows(5,'Қоймаға бөлшек қосылмаған.'); ?></tbody></table></div></section>
 
 <?php elseif ($page==='finance' || $page==='reports'): ?>
-<section class="staff-panel"><div class="panel-heading"><h2><?=$page==='finance' ? 'Аяқталған тапсырыстар' : 'Тапсырыстар есебі'?></h2><?php if ($page==='reports'): ?><button class="action" onclick="window.print()"><?=rpStaffIcon('print')?> Басып шығару / PDF</button><?php endif ?></div>
+<section class="staff-panel<?=$page==='reports' ? ' report-paper watermarked' : ''?>"><?php if ($page==='reports'): ?><span class="paper-mark" aria-hidden="true">RepairPro</span><p class="report-issue">RepairPro <span>·</span> <?=h($localDate)?></p><?php endif ?><div class="panel-heading"><h2><?=$page==='finance' ? 'Аяқталған тапсырыстар' : 'Тапсырыстар есебі'?></h2><?php if ($page==='reports'): ?><button class="action" onclick="window.print()"><?=rpStaffIcon('print')?> Басып шығару / PDF</button><?php endif ?></div>
 <div class="report-numbers"><?php if ($page==='reports'): ?><div><span>Барлық тапсырыс</span><strong><?=$totalOrders?></strong></div><?php endif ?>
 <div><span>Аяқталған тапсырыс</span><strong><?=$doneOrders?></strong></div><div><span>Жалпы табыс</span><strong><?=number_format($revenue,2,'.',' ')?> ₸</strong></div></div></section>
 

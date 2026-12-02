@@ -1,0 +1,41 @@
+.watermarked {
+  position: relative;
+  isolation: isolate;
+}
+.paper-mark {
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 61%;
+  transform: translate(-50%, -50%) rotate(-15deg);
+  color: #e8ece9;
+  font: 650 clamp(42px, 9vw, 82px)/1 "Segoe UI", Arial, sans-serif;
+  letter-spacing: -.055em;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.report-paper {
+  min-height: 310px;
+  background-color: #fff;
+}
+.report-paper .paper-mark { top: 75%; }
+.report-issue {
+  margin: 0;
+  padding: 22px 23px 0;
+  color: #526459;
+  font-size: 13px;
+}
+.report-issue span { padding: 0 .35em; }
+@media print {
+  @page { size: A4; margin: 18mm; }
+  .staff-layout { min-height: 0; }
+  .paper-mark { position: fixed; top: 59%; font-size: 67pt; }
+  .report-paper .paper-mark { top: 59%; }
+  .report-paper { overflow: visible; border: 0; min-height: 0; }
+  .report-issue { padding: 0; }
+  .report-paper .panel-heading { padding-left: 0; }
+  .report-paper .report-numbers > div:first-child { padding-left: 0; }
+}

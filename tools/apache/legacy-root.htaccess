@@ -1,0 +1,5 @@
+# Redirect only the former RepairPro entry points at the XAMPP document root.
+RewriteEngine On
+RewriteRule ^(admin2|login2|logout2|client2|master2|register|act2)\.php(?:/.*)?$ /RepairPro/$1.php [R=303,L,NC]
+RewriteRule ^db2\.php(?:/|$) - [R=404,L,NC]
+RewriteRule ^(?:\.git|apm_computer)(?:/|$) - [R=404,L,NC]

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+ob_start();
 require dirname(__DIR__).'/repair_service.php';
 
 set_error_handler(static function (int $level, string $message, string $file, int $line): void {
@@ -20,7 +21,12 @@ function rejected(callable $operation,int $code): bool {
     try { $operation(); } catch(RepairServiceError $e) { return $code===$e->getCode(); }
     return false;
 }
-function loginAs(int $id,string $role): void { $_SESSION=['user_id'=>$id,'role'=>$role]; }
+function loginAs(int $id,string $role): void {
+    global $pdo;
+    $email = repairStatement($pdo,'SELECT email FROM users WHERE id=?',[$id])->fetchColumn();
+    $viewer = rpPasswordLogin($pdo, (string)$email, 'TestOnly-Local-Services');
+    if (!$viewer || $viewer['id'] !== $id || $viewer['role'] !== $role) throw new RuntimeException('Fixture login failed');
+}
 $day=$pdo->query('SELECT CURRENT_DATE + INTERVAL 3 DAY')->fetchColumn();
 $last=$pdo->query('SELECT CURRENT_DATE + INTERVAL 30 DAY')->fetchColumn();
 $f=['device'=>'Test Laptop','problem'=>'Power fails.','bring_date'=>$day,'slot_time'=>'10:00',
@@ -51,7 +57,12 @@ if (($argv[1] ?? '')==='race-check') {
 if ((int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn()!==0) throw new RuntimeException('Test schema must be empty');
 repairStatement($pdo,"INSERT INTO users(id,full_name,phone,role,email,password) VALUES
     (1,'Sample one','','client','one@example.invalid','x'),(2,'Sample two','','client','two@example.invalid','x'),
-    (3,'Master one','','master','three@example.invalid','x'),(4,'Master two','','master','four@example.invalid','x')");
+    (3,'Master one','','master','three@example.invalid','x'),(4,'Master two','','master','four@example.invalid','x'),
+    (42,'Test owner','','admin','owner@example.invalid','x')");
+repairStatement($pdo,'UPDATE users SET password=?',[password_hash('TestOnly-Local-Services',PASSWORD_DEFAULT)]);
+foreach ([3=>'master',4=>'master',42=>'admin'] as $uid=>$granted) {
+    repairStatement($pdo,'INSERT INTO repair_staff_access(user_id,role,grant_key) VALUES(?,?,?)',[$uid,$granted,bin2hex(random_bytes(32))]);
+}
 loginAs(1,'client');
 expect(repairSlots($pdo,$day)===REPAIR_HOURS,'time choices for new day');
 expect(rejected(fn()=>repairCreate($pdo,2,$f),403),'other client ID denied');
@@ -90,8 +101,8 @@ expect(repairStaffLookup($pdo,3,'master',str_repeat('a',64))===null,'unknown QR 
 expect(!repairStaffLookup($pdo,3,'master',$r['qr_token'])['received_at'],'QR lookup does not mark received');
 expect(rejected(fn()=>repairStaffReceive($pdo,3,'master',$r['qr_token']),409),'courier receipt requires pickup');
 expect(rejected(fn()=>repairStaffCourier($pdo,3,'master',$id,'delivered'),403),'unassigned master may only claim the open courier booking');
-loginAs(1,'admin');
-expect(rejected(fn()=>repairStaffCourier($pdo,1,'admin',$id,'delivered'),409),'courier cannot skip pickup');
+loginAs(42,'admin');
+expect(rejected(fn()=>repairStaffCourier($pdo,42,'admin',$id,'delivered'),409),'courier cannot skip pickup');
 loginAs(3,'master');
 repairStatement($pdo,"UPDATE requests SET status='Жойылды' WHERE id=?",[$id]);
 expect(rejected(fn()=>repairStaffCourier($pdo,3,'master',$id,'assigned'),409),'cancelled request cannot dispatch a courier');
@@ -187,14 +198,14 @@ $history=repairClientRequest($pdo,1,$id);
 expect($history['warranty_claim_count']===2 && $history['warranty_active_claim_count']===1 && $history['warranty_claim_id']===$again,
     'warranty history includes both returns and links to the latest');
 repairStatement($pdo,"UPDATE requests SET status='Дайын' WHERE id=?",[$again]);
-loginAs(1,'admin');
-expect(count(repairStaffRequests($pdo,1,'admin',$day))===1,'built-in session admin sees dated schedule');
-expect(repairStaffRequests($pdo,1,'admin','2040-01-01')===[],'schedule filters other dates');
+loginAs(42,'admin');
+expect(count(repairStaffRequests($pdo,42,'admin',$day))===1,'provisioned owner sees dated schedule');
+expect(repairStaffRequests($pdo,42,'admin','2040-01-01')===[],'schedule filters other dates');
 loginAs(1,'client');
 $pdo->exec("INSERT INTO requests(client_id,device,problem,status) VALUES(1,'Legacy device','fault','Р”Р°Р№С‹РЅ')");
 $legacy=(int)$pdo->lastInsertId();
-loginAs(1,'admin');
-expect(repairStaffRequest($pdo,1,'admin',$legacy)['qr_token']===null,'staff read-only GET has no side effects on old order');
+loginAs(42,'admin');
+expect(repairStaffRequest($pdo,42,'admin',$legacy)['qr_token']===null,'staff read-only GET has no side effects on old order');
 loginAs(1,'client');
 $old=repairClientRequest($pdo,1,$legacy);
 expect($old['slot_time']===null && strlen($old['qr_token'])===64 && $old['is_finished'],'legacy request stays unbooked and gets stable QR');

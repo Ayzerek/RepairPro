@@ -193,6 +193,43 @@ with tempfile.TemporaryDirectory(prefix='repairpro-api-') as scratch:
                 "UPDATE requests SET device='Канондық атау',problem='Канондық ақау';")
             info=post('both column pairs prefer database.sql',a,'list')
             assert all(row['device']=='Канондық атау' and row['problem']=='Канондық ақау' for row in info['requests'])
+            sql("ALTER TABLE requests DROP COLUMN device, DROP COLUMN problem")
+            # The Android app remains a client portal when ownership is explicitly added to an existing client.
+            sql("INSERT INTO users (id,full_name,phone,role,email,password) VALUES "
+                f"(5,'Buyer','','client','5@example.invalid','{pwdhash}'),"
+                f"(6,'Admin','','admin','6@example.invalid','{pwdhash}')")
+            candidate, successor = session(), session()
+            post('standalone DB refuses admin',successor,'login',401,email='6@example.invalid',password=pwd)
+            post('ordinary buyer before nomination',candidate,'login',email='5@example.invalid',password=pwd)
+            sql((repo/'migrations/003_owner_access.sql').read_text(encoding='utf8'))
+            sql("INSERT INTO repair_staff_access(user_id,role,grant_key) VALUES(6,'admin',REPEAT('a',64))")
+            post('old owner registry refuses admin on mobile',successor,'login',401,email='6@example.invalid',password=pwd)
+            sql('DELETE FROM repair_staff_access WHERE user_id=6')
+            sql((repo/'migrations/004_owner_mobile_client.sql').read_text(encoding='utf8'))
+            (site/'tools').mkdir()
+            provision=site/'tools/provision-owner.php'
+            shutil.copyfile(repo/'tools/provision-owner.php',provision)
+            def issue(options,new_password=None):
+                params=[php_exe, provision, *options]
+                if new_password is not None: params.append('--password-stdin')
+                subprocess.run(params,input=((new_password or '')+'\n').encode(),stdout=subprocess.PIPE,check=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+            issue(['--user-id=5','--keep-client-password'])
+            post('buyer must refresh previous mobile login',candidate,'list',401)
+            info=post('nominated client signs in on Android with original password',candidate,'login',email='5@example.invalid',password=pwd)
+            assert info['requests']==[]
+            own=post('nominated client creates own request',candidate,'create',**fields)['requests']
+            assert len(own)==1 and own[0]['id'] not in [1,2,3,4]
+            post('nominated client cannot change other customer request',candidate,'update',409,id=1,**fields)
+            post('nominated client cannot delete other customer request',candidate,'delete',409,id=1)
+            new_password=secrets.token_hex(16)
+            issue(['--user-id=5'],new_password)
+            post('rotated owner requires new mobile login',candidate,'list',401)
+            info=post('rotated former client retains own-only mobile portal',candidate,'login',email='5@example.invalid',password=new_password)
+            assert [r['id'] for r in info['requests']]==[own[0]['id']]
+            issue(['--user-id=6','--replace-owner-id=5'],new_password)
+            post('transfer ends former grant mobile session',candidate,'list',401)
+            post('ordinary successor owner has no mobile authorization',successor,'login',401,email='6@example.invalid',password=new_password)
             cfg.write_text("<?php die('fixture database error with private details');",encoding='utf8')
             assert post('db2 early exit hidden',a,'list',500)['error']=='Сервиске қосылу мүмкін болмады.'
             print('PASS:',len(checks),'HTTP checks;',', '.join(checks))

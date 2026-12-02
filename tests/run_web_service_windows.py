@@ -27,12 +27,14 @@ password=secrets.token_hex(20)
 database='repairpro_service_test_'+secrets.token_hex(6)
 env=dict(os.environ, MYSQL_PWD=password,REPAIR_TEST_PASSWORD=password,
          REPAIR_TEST_DSN=f'mysql:host=127.0.0.1;port={port};dbname={database};charset=utf8mb4')
-php_cmd=[php,'-n','-d','extension_dir='+str(php.parent/'ext'),'-d','extension=pdo_mysql',script]
 db_args=['--no-defaults','--host=127.0.0.1','--user=root','--protocol=tcp','--port='+str(port),
          '--default-character-set=utf8mb4']
 def run(argv,**kwargs):
     return subprocess.run(argv,env=env,check=True,creationflags=subprocess.CREATE_NO_WINDOW,**kwargs)
 with tempfile.TemporaryDirectory(prefix='repairpro-web-service-') as tmp:
+    php_args=[php,'-n','-d','extension_dir='+str(php.parent/'ext'),'-d','extension=pdo_mysql',
+              '-d','session.save_path='+tmp]
+    php_cmd=[*php_args,script]
     data=Path(tmp)/'data'
     run([mysql/'mysql_install_db.exe','--datadir='+str(data),'--password='+password,
          '--port='+str(port),'--silent'],stdout=subprocess.DEVNULL)
@@ -55,6 +57,8 @@ with tempfile.TemporaryDirectory(prefix='repairpro-web-service-') as tmp:
             migration=b'\n'.join(f.read_bytes() for f in sorted((root/'migrations').glob('*.sql')))
             run([mysql/'mysql.exe',*db_args,database],input=ddl+b'\n'+migration+b'\n'+migration)
             print('PASS migration applied twice to the unchanged repository schema',flush=True)
+            owner_test=run([*php_args,root/'tests/owner_access_test.php'],stdout=subprocess.PIPE)
+            print(owner_test.stdout.decode('utf8'),end='',flush=True)
             verified = subprocess.run(php_cmd,env=env,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW)
             print(verified.stdout.decode('utf8'),end='',flush=True)
             verified.check_returncode()

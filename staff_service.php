@@ -3,16 +3,23 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db2.php';
 if (session_status() !== PHP_SESSION_ACTIVE) session_start();
-$role = $_SESSION['role'] ?? '';
-$staffId = (int)($_SESSION['user_id'] ?? 0);
-if (!$staffId || !in_array($role, ['admin', 'master'], true)) {
-    header('Location: login2.php');
-    exit;
-}
 require_once __DIR__ . '/repair_service.php';
+header('Cache-Control: private, no-store, max-age=0');
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['tracking'] ?? '') === '1') {
+    $viewer = rpWebUser($pdo);
+    if (!$viewer || !in_array($viewer['role'], ['admin','master'], true)) {
+        http_response_code($viewer ? 403 : 401);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['error'=>'Курьер деректеріне рұқсат жоқ.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+} else {
+    $viewer = rpRequireRoles($pdo, ['admin','master']);
+}
+$role = $viewer['role'];
+$staffId = (int)$viewer['id'];
 require_once __DIR__ . '/courier_tracking.php';
 require_once __DIR__ . '/desktop_assets/staff_shell.php';
-header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
 
@@ -196,9 +203,9 @@ $navItems = [];
 foreach ($tabs as $key=>$title) $navItems[] = [$key, $title, serviceLink(['view'=>$key]), $key];
 ?>
 <!doctype html><html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?=e($active ? ticketNumber($id) : $tabs[$view])?> · RepairPro</title><link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/admin.css"><link rel="stylesheet" href="staff_assets/service.css"><script defer src="desktop_assets/staff-nav.js"></script>
+<title><?=e($active ? ticketNumber($id) : $tabs[$view])?> · RepairPro</title><link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/admin.css"><link rel="stylesheet" href="staff_assets/service.css?v=2"><script defer src="desktop_assets/staff-nav.js"></script><script defer src="desktop_assets/session-history.js"></script>
 <?php if ($courier !== null && in_array($courier['courier_status'], ['assigned','picked_up'], true)): require __DIR__.'/desktop_assets/map_include.php'; endif ?>
-<?php if ($view === 'intake' && !$active): ?><script defer src="staff_assets/jsqr/jsQR-1.4.0.js"></script><script defer src="staff_assets/scanner.js"></script><?php endif ?>
+<?php if ($view === 'intake' && !$active): ?><script defer src="staff_assets/jsqr/jsQR-1.4.0.js"></script><script defer src="staff_assets/scanner.js?v=2"></script><?php endif ?>
 </head><body class="staff-app"><div class="staff-layout">
 <?php rpStaffSidebar(['Сервис орталығы'=>$navItems], $view, $home, $roleLabel, $home, 'Кабинетке оралу'); ?>
 <main class="staff-main service-main"><div class="staff-crumb"><span><a href="<?=e($home)?>">RepairPro</a> <i>/</i> Сервис орталығы</span></div>
@@ -249,8 +256,9 @@ foreach ($tabs as $key=>$title) $navItems[] = [$key, $title, serviceLink(['view'
     <?php elseif (empty($r['warranty_until'])): ?><p class="hint">Кепілдікті жауапты шебер немесе әкімші береді.</p><?php endif ?>
   </section><?php endif ?>
 <?php elseif ($view === 'intake'): ?>
-  <section class="box"><h2>Құрылғыны QR арқылы табу</h2><p>Өтінім кодын оқытыңыз. Карточка ашылған соң қабылдауды бөлек растаңыз.</p>
-    <div class="row gap"><button id="qr-start" type="button">Камераны ашу</button><button id="qr-stop" type="button" class="secondary" hidden>Камераны тоқтату</button></div>
+  <section class="box"><h2>Құрылғыны QR арқылы табу</h2><p>Клиент талонындағы QR-кодты камераға көрсетіңіз немесе оның скриншотын ашыңыз. Өтінім ашылған соң құрылғыны қабылдауды бөлек растаңыз.</p>
+    <div class="row gap"><button id="qr-start" type="button" hidden>Камераны ашу</button><button id="qr-stop" type="button" class="secondary" hidden>Камераны тоқтату</button><button id="qr-image" type="button" class="secondary" hidden>QR суретін ашу</button><input id="qr-file" type="file" accept="image/png,image/jpeg,image/webp" hidden></div>
+    <label class="field" id="qr-camera-field" for="qr-camera" hidden>Камераны таңдау<select id="qr-camera"></select></label>
     <video class="scanner" id="qr-preview" autoplay muted playsinline hidden></video><p id="qr-message" class="hint gap" role="status"></p>
     <form class="row gap" method="post" data-ticket-lookup action="<?=e(serviceLink(['view'=>'intake']))?>"><input type="hidden" name="csrf_token" value="<?=e($csrf)?>"><input type="hidden" name="action" value="lookup">
       <label class="grow" for="ticket-code">Қолмен енгізу үшін толық код<input id="ticket-code" name="code" required maxlength="1024" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="RP1:…"></label><button>Өтінімді табу</button></form>

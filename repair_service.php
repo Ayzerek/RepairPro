@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/courier_tracking.php';
+require_once __DIR__.'/auth.php';
 
 class RepairServiceError extends RuntimeException {}
 
@@ -30,21 +31,16 @@ function repairTransaction(PDO $pdo, callable $operation): mixed
 
 function repairCheckRole(PDO $pdo, int $id, string $role): void
 {
-    if ($id <= 0 || !in_array($role, ['client','user','master','admin'], true) ||
-        (int)($_SESSION['user_id'] ?? 0) !== $id || ($_SESSION['role'] ?? '') !== $role) {
+    $viewer = rpWebUser($pdo);
+    $expected = $role === 'user' ? 'client' : $role;
+    if (!$viewer || $id <= 0 || (int)$viewer['id'] !== $id || $viewer['role'] !== $expected) {
         throw new RepairServiceError('Бұл әрекетке рұқсат жоқ.', 403);
     }
-    // login2.php also authenticates its built-in administrator with session ID 1.
-    if ($role === 'admin' && $id === 1) return;
-    $actual = repairStatement($pdo, 'SELECT role FROM users WHERE id=?', [$id])->fetchColumn();
-    if ($actual !== $role) throw new RepairServiceError('Сессия аяқталды. Қайта кіріңіз.', 403);
 }
 
 function repairCheckClient(PDO $pdo, int $id): void
 {
-    $role = $_SESSION['role'] ?? '';
-    if (!in_array($role, ['client','user'], true)) throw new RepairServiceError('Клиент ретінде кіріңіз.',403);
-    repairCheckRole($pdo,$id,$role);
+    repairCheckRole($pdo,$id,'client');
 }
 
 function repairCheckStaff(PDO $pdo, int $id, string $role): void

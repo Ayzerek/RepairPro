@@ -1,15 +1,9 @@
 <?php
 require_once 'db2.php';
 require_once __DIR__ . '/repair_service.php';
-if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); }
-
-if (!isset($_SESSION['user_id'])) { header('Location: login2.php'); exit; }
-if ($_SESSION['role'] !== 'client') {
-    if ($_SESSION['role'] === 'master') { header('Location: master2.php'); exit; }
-    if ($_SESSION['role'] === 'admin') { header('Location: admin2.php'); exit; }
-}
-
-$user_id = $_SESSION['user_id'];
+require_once __DIR__.'/auth.php';
+$viewer = rpRequireRoles($pdo, ['client']);
+$user_id = $viewer['id'];
 $message = '';
 
 // 1. Жаңа тапсырыс беру
@@ -277,7 +271,7 @@ function getStepIndex($status) {
                                                 </button>
                                                 <ul class="dropdown-menu shadow">
                                                     <li><a class="dropdown-item small" href="act2.php?id=<?=$req['id']?>&type=agreement" target="_blank"><i class="fa-solid fa-file-contract text-primary me-2"></i>1. Келісім Актісі</a></li>
-                                                    <li><a class="dropdown-item small" href="act2.php?id=<?=$req['id']?>&type=payment" target="_blank"><i class="fa-solid fa-receipt text-success me-2"></i>2. Төлем Чегі</a></li>
+                                                    <li><a class="dropdown-item small" href="act2.php?id=<?=$req['id']?>&type=payment" target="_blank"><i class="fa-solid fa-receipt text-success me-2"></i>2. Төлемге шот</a></li>
                                                     <li><a class="dropdown-item small" href="act2.php?id=<?=$req['id']?>&type=completion" target="_blank"><i class="fa-solid fa-file-signature text-dark me-2"></i>3. Қабылдау Актісі</a></li>
                                                 </ul>
                                             </div>

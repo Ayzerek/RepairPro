@@ -5,12 +5,9 @@ require_once __DIR__ . '/repair_service.php';
 if (session_status() !== PHP_SESSION_ACTIVE) session_start();
 header('Cache-Control: private, no-store');
 header('Referrer-Policy: same-origin');
-if (empty($_SESSION['user_id'])) {
-    header('Location: login2.php', true, 303);
-    exit;
-}
-$user = (int)$_SESSION['user_id'];
-$role = $_SESSION['role'] ?? '';
+$viewer = rpRequireRoles($pdo, ['client','master','admin']);
+$user = (int)$viewer['id'];
+$role = $viewer['role'];
 $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
 $type = $_GET['type'] ?? '';
 $staff = in_array($role, ['admin', 'master'], true);
@@ -20,7 +17,8 @@ $title = $warranty ? 'Кепілдік талоны' : 'Құрылғыны қа�
 try {
     if (!$id || !in_array($type, ['intake', 'warranty'], true)) throw new RepairServiceError('Құжат табылмады.', 404);
     $document = $staff ? repairStaffRequest($pdo, $user, $role, $id) : repairClientRequest($pdo, $user, $id);
-    if (!$document || empty($document[$warranty ? 'warranty_until' : 'received_at'])) {
+    if (!$document || ($role === 'master' && (int)$document['master_id'] !== $user)
+        || empty($document[$warranty ? 'warranty_until' : 'received_at'])) {
         throw new RepairServiceError('Бұл өтінімге құжат әлі берілмеген немесе қолжетімсіз.', 404);
     }
 } catch (Throwable $e) {
@@ -34,9 +32,9 @@ $date = static fn($v, bool $withTime = false) => $v ? (new DateTimeImmutable($v)
 $return = $staff ? 'staff_service.php' : 'client_service.php';
 ?>
 <!doctype html><html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= $title ?> · RepairPro</title><link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/document.css"></head>
+<title><?= $title ?> · RepairPro</title><script defer src="desktop_assets/session-history.js"></script><link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/document.css"><link rel="stylesheet" href="desktop_assets/paper.css"></head>
 <body><nav><a href="<?= $return ?>?id=<?= (int)$id ?>">← Өтінімге оралу</a><?php if ($document): ?><button type="button" id="print">Басып шығару / PDF</button><?php endif; ?></nav>
-<main><header><span class="rp-wordmark"><span class="rp-symbol" aria-hidden="true"></span>RepairPro</span><span>Сервис орталығы</span></header>
+<main<?=$document ? ' class="watermarked"' : ''?>><?php if ($document): ?><span class="paper-mark" aria-hidden="true">RepairPro</span><?php endif ?><header><span class="rp-wordmark"><span class="rp-symbol" aria-hidden="true"></span>RepairPro</span><span>Сервис орталығы</span></header>
 <?php if (!$document): ?><h1>Құжат қолжетімсіз</h1><p><?= $h($error) ?></p>
 <?php else: $d = $document; ?>
 <h1><?= $title ?></h1><p class="ref">Өтінім <?= sprintf('RP-%04d', $id) ?></p>
