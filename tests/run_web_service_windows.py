@@ -52,10 +52,12 @@ with tempfile.TemporaryDirectory(prefix='repairpro-web-service-') as tmp:
             if process.poll() is not None: raise RuntimeError('MariaDB did not start')
             run([mysql/'mysql.exe',*db_args,'-e',f'CREATE DATABASE {database} CHARACTER SET utf8mb4'])
             ddl=(root/'database.sql').read_bytes()
-            migration=(root/'migrations/001_repair_service.sql').read_bytes()
+            migration=b'\n'.join(f.read_bytes() for f in sorted((root/'migrations').glob('*.sql')))
             run([mysql/'mysql.exe',*db_args,database],input=ddl+b'\n'+migration+b'\n'+migration)
             print('PASS migration applied twice to the unchanged repository schema',flush=True)
-            print(run(php_cmd,stdout=subprocess.PIPE).stdout.decode('utf8'),end='',flush=True)
+            verified = subprocess.run(php_cmd,env=env,stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW)
+            print(verified.stdout.decode('utf8'),end='',flush=True)
+            verified.check_returncode()
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as parallel:
                 def race(user):
                     return run([*php_cmd,'race',str(user)],stdout=subprocess.PIPE).stdout.decode()

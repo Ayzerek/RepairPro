@@ -1,0 +1,16 @@
+:root {
+  --rp-paper: #f5f4ec;
+  --rp-ink: #172f28;
+  --rp-pine: #102e29;
+  --rp-accent: #d5f36b;
+  --rp-teal: #116850;
+  --rp-line: #d3dbcf;
+  --rp-muted: #54665c;
+}
+.rp-wordmark { display: inline-flex; align-items: center; gap: .55em; color: inherit; font: 750 1.35rem/1 "Segoe UI", Arial, sans-serif; letter-spacing: -.055em; text-decoration: none; }
+.rp-symbol { position: relative; width: 1.38em; height: 1.38em; display: inline-block; flex: none; border-radius: .32em; background: var(--rp-accent); transform: rotate(-5deg); }
+.rp-symbol::before, .rp-symbol::after { content: ""; position: absolute; top: 31%; left: 21%; height: 39%; width: 26%; transform: skewX(-24deg); background: var(--rp-pine); }
+.rp-symbol::after { left: 54%; top: 20%; height: 50%; }
+button, input, select, textarea { font: inherit; }
+:focus-visible { outline: 3px solid #28815e; outline-offset: 3px; }
+[hidden] { display: none !important; }

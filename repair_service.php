@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/courier_tracking.php';
 
 class RepairServiceError extends RuntimeException {}
 
@@ -274,6 +275,7 @@ function repairCreate(PDO $pdo, int $clientId, array $fields): int
         $booking=repairBooking($pdo,$fields,null);
         $id=repairInsertRequest($pdo,$clientId,$device,$problem,$booking['booking_at'],$image);
         repairWriteBooking($pdo,$id,$booking+['image_path'=>$image]);
+        courierBookingChanged($pdo,$id,'dropoff',$booking['delivery_method']);
         return $id;
     });
 }
@@ -295,6 +297,7 @@ function repairUpdate(PDO $pdo, int $clientId, int $id, array $fields): void
         $booking=repairBooking($pdo,$fields,$row['booking_at']);
         repairEnsureDetails($pdo,$id);
         repairWriteBooking($pdo,$id,$booking);
+        courierBookingChanged($pdo,$id,$row['delivery_method'],$booking['delivery_method']);
         [$pairs]=repairColumns($pdo);
         $changes=repairDeviceFields($pairs,$device,$problem)+['bring_date'=>$booking['booking_at']];
         $set=implode('=?,',array_keys($changes)).'=?';
@@ -357,17 +360,28 @@ function repairStaffReceive(PDO $pdo,int $staffId,string $role,string $token): i
             courier_status=CASE WHEN delivery_method='courier' THEN 'delivered' ELSE NULL END WHERE request_id=?",[$staffId,$row['id']]);
         repairStatement($pdo,"UPDATE requests SET status='Диагностика', master_id=COALESCE(master_id,?) WHERE id=?",
             [$role==='master'?$staffId:null,$row['id']]);
+        if ($row['delivery_method']==='courier') {
+            if ($row['courier_status']==='picked_up') courierClose($pdo,$row['id'],$role);
+            courierEvent($pdo,$row['id'],'received',$role);
+        }
         return $row['id'];
     });
 }
 
-function repairStaffCourier(PDO $pdo,int $staffId,string $role,int $id,string $next): void
+function repairStaffCourier(PDO $pdo,int $staffId,string $role,int $id,string $next,string $pickupCode=''): void
 {
     repairCheckStaff($pdo,$staffId,$role);
+    if ($next==='picked_up') {
+        courierStaffPickup($pdo,$staffId,$role,$id,$pickupCode);
+        return;
+    }
     repairTransaction($pdo,function() use($pdo,$staffId,$role,$id,$next) {
         [$scope,$params]=repairScope($staffId,$role);
         $row=repairRows($pdo,"$scope AND r.id=?",[...$params,$id],true)[0] ?? null;
         if (!$row || $row['delivery_method']!=='courier') throw new RepairServiceError('Курьерлік өтінім табылмады.',404);
+        if ($role === 'master' && $next !== 'assigned' && $row['master_id'] !== $staffId) {
+            throw new RepairServiceError('Бұл курьерлік өтінімге рұқсат жоқ.',403);
+        }
         $chain=['requested'=>'assigned','assigned'=>'picked_up','picked_up'=>'delivered'];
         if ($row['courier_status']===$next && in_array($next,$chain,true)) return;
         if (!$row['can_update_courier'] || ($chain[$row['courier_status']] ?? null)!==$next) {
@@ -375,6 +389,12 @@ function repairStaffCourier(PDO $pdo,int $staffId,string $role,int $id,string $n
         }
         repairStatement($pdo,'UPDATE repair_service_details SET courier_status=? WHERE request_id=?',[$next,$id]);
         if ($role==='master') repairStatement($pdo,'UPDATE requests SET master_id=COALESCE(master_id,?) WHERE id=?',[$staffId,$id]);
+        if ($next==='assigned') {
+            courierEvent($pdo,$id,'assigned',$role);
+            courierIssue($pdo,$id,$role,true);
+        } elseif ($next==='delivered') {
+            courierClose($pdo,$id,$role);
+        }
     });
 }
 

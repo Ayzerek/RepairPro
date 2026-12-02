@@ -9,12 +9,18 @@ if (PHP_SAPI !== 'cli') {
 
 $site = dirname(__DIR__);
 require $site . '/db2.php';
-$migration = file_get_contents($site . '/migrations/001_repair_service.sql');
-if ($migration === false || !isset($pdo) || !($pdo instanceof PDO)) {
-    fwrite(STDERR, "RepairPro configuration or migration missing.\n");
+if (!isset($pdo) || !($pdo instanceof PDO)) {
+    fwrite(STDERR, "RepairPro database configuration missing.\n");
     exit(1);
 }
-$pdo->exec($migration);
+foreach (['001_repair_service.sql', '002_courier_tracking.sql'] as $name) {
+    $migration = file_get_contents($site . '/migrations/' . $name);
+    if ($migration === false) {
+        fwrite(STDERR, "Migration missing: $name\n");
+        exit(1);
+    }
+    $pdo->exec($migration);
+}
 $pdo->query('SELECT request_id, qr_token, booking_at, courier_status, warranty_until
              FROM repair_service_details LIMIT 0');
 echo "RepairPro desktop service is ready.\n";

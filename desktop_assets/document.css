@@ -1,0 +1,12 @@
+* { box-sizing: border-box; } body { margin: 0; background: var(--rp-paper); color: var(--rp-ink); font: 16px/1.55 "Segoe UI",Arial,sans-serif; }
+nav, main { width: min(780px, calc(100% - 28px)); margin: 18px auto; }
+nav, header { display: flex; gap: 18px; justify-content: space-between; align-items: center; }
+nav a { color: var(--rp-teal); } button { padding: 10px 16px; border: 0; border-radius: 8px; color: #fff; background: var(--rp-pine); cursor: pointer; }
+main { padding: clamp(22px,6vw,62px); background: white; border: 1px solid var(--rp-line); border-radius: 8px; overflow-wrap: anywhere; }
+header { border-bottom: 2px solid var(--rp-pine); padding-bottom: 20px; } header > span:last-child { font-size: 13px; }
+h1 { font-size: clamp(30px,5vw,45px); line-height: 1.06; letter-spacing: -.05em; margin: 34px 0 10px; }
+.ref { color: var(--rp-muted); font-weight: 600; } dl { display: grid; grid-template-columns: minmax(110px,.9fr) 1.5fr; gap: 0; }
+dt, dd { margin: 0; border-bottom: 1px solid var(--rp-line); padding: 9px 0; } dt { color: var(--rp-muted); padding-right: 12px; }
+h2 { margin: 22px 0 6px; font-size: 19px; } .details { white-space: pre-wrap; }
+.sign { display: flex; gap: 35px; margin-top: 65px; } .sign p { flex: 1; border-top: 1px solid #687d70; padding-top: 6px; font-size: 13px; }
+@page { size: A4; margin: 18mm; } @media print { body { background: white; color: black; } nav { display: none; } main { width: 100%; margin: 0; padding: 0; border: 0; } dt,dd,.sign { break-inside: avoid; } }

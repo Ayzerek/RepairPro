@@ -86,6 +86,9 @@ if (form) {
 }
 const token = document.querySelector("#qr-value");
 if (token) {
+  const print = document.querySelector("#print-qr");
+  print.hidden = false;
+  print.addEventListener("click", () => window.print());
   const canvas = document.querySelector("#ticket-qr");
   if (typeof qrcodegen !== "undefined") {
     const symbol = qrcodegen.QrCode.encodeText(token.value, qrcodegen.QrCode.Ecc.MEDIUM);

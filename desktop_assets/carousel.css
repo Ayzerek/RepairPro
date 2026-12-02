@@ -1,0 +1,121 @@
+.rp-carousel {
+  --carousel-pine: var(--rp-pine, #102e29);
+  --carousel-lime: var(--rp-accent, #d5f36b);
+  position: relative;
+  min-width: 0;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+.rp-carousel-track {
+  position: relative; display: flex; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scrollbar-width: thin;
+}
+.rp-carousel[data-ready] .rp-carousel-track { scrollbar-width: none; touch-action: pan-y pinch-zoom; }
+.rp-carousel[data-ready] .rp-carousel-track::-webkit-scrollbar { display: none; }
+.rp-carousel-track:focus-visible { outline: 3px solid var(--carousel-lime); outline-offset: -4px; }
+.rp-slide {
+  flex: 0 0 100%; min-width: 0; position: relative; overflow: hidden; isolation: isolate;
+  scroll-snap-align: center; background: var(--carousel-pine); color: #fff;
+}
+.rp-slide img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2;
+}
+.rp-slide::after {
+  content: ""; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+}
+.rp-slide-title { margin: 0; color: inherit; text-wrap: balance; }
+.rp-carousel-controls, .rp-slide-dots, .rp-slide-arrows { display: flex; align-items: center; }
+.rp-carousel-controls { justify-content: space-between; gap: 12px; }
+.rp-carousel-controls[hidden] { display: none; }
+.rp-slide-arrows { gap: 8px; }
+.rp-slide-arrow, .rp-slide-dot {
+  appearance: none; display: grid; place-items: center; margin: 0; padding: 0; cursor: pointer;
+  font: inherit; touch-action: manipulation; transition: background-color .15s, color .15s;
+}
+.rp-slide-arrow {
+  width: 44px; height: 44px; border: 1px solid #96a797; border-radius: 50%;
+  background: #fffefa; color: var(--carousel-pine);
+}
+.rp-slide-arrow:hover { background: var(--carousel-lime); border-color: var(--carousel-lime); }
+.rp-slide-arrow svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rp-slide-dots { gap: 1px; }
+.rp-slide-dot { height: 44px; min-width: 25px; border: 0; background: transparent; }
+.rp-slide-dot span { width: 8px; height: 8px; border-radius: 10px; background: #748479; }
+.rp-slide-dot[aria-current] span { width: 23px; background: var(--carousel-pine); }
+.rp-carousel button:focus-visible, .rp-slide-link:focus-visible { outline: 3px solid #24744f; outline-offset: 2px; }
+.rp-slide-announcement {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0;
+  overflow: hidden; white-space: nowrap; clip-path: inset(50%);
+}
+.rp-carousel-hero {
+  --hero-pad: clamp(24px, 3.3vw, 60px);
+  min-height: 690px; overflow: hidden; border-radius: 20px; background: var(--carousel-pine); color: white;
+}
+.rp-carousel-hero .rp-carousel-brand {
+  position: absolute; z-index: 1; top: var(--hero-pad); left: var(--hero-pad);
+  color: white; font-size: clamp(25px, 2.2vw, 36px); text-shadow: 0 2px 12px #152c26;
+  pointer-events: none;
+}
+.rp-carousel-hero .rp-carousel-track { position: absolute; inset: 0; }
+.rp-carousel-hero .rp-slide { display: flex; align-items: flex-end; padding: var(--hero-pad); padding-bottom: calc(var(--hero-pad) + 72px); }
+.rp-carousel-hero .rp-slide::after {
+  background: linear-gradient(180deg, #102a23a6, #102a2310 28%, #102a2300 42%, #0a211abf 70%, #0a201a 100%);
+}
+.rp-carousel-hero .rp-slide-title {
+  font-size: clamp(37px, 4.45vw, 80px); line-height: 1.04; font-weight: 640; letter-spacing: -.055em;
+}
+.rp-carousel-hero .rp-slide-title span { color: var(--carousel-lime); }
+.rp-carousel-hero .rp-carousel-controls {
+  position: absolute; inset: auto var(--hero-pad) var(--hero-pad);
+}
+.rp-carousel-hero .rp-slide-dot span { background: #bac8ba; }
+.rp-carousel-hero .rp-slide-dot[aria-current] span { background: var(--carousel-lime); }
+.rp-carousel-hero .rp-slide-arrow { background: #183b30; border-color: #c1caba; color: white; }
+.rp-carousel-hero .rp-slide-arrow:hover { background: var(--carousel-lime); border-color: var(--carousel-lime); color: var(--carousel-pine); }
+.rp-carousel-hero button:focus-visible { outline-color: var(--carousel-lime); }
+.rp-carousel-hero:not([data-ready]) .rp-slide { padding-bottom: var(--hero-pad); }
+.rp-carousel-services { margin-bottom: clamp(22px, 3vw, 40px); }
+.rp-carousel-services .rp-carousel-track { gap: 12px; border-radius: 15px; }
+.rp-carousel-services .rp-slide {
+  flex-basis: 79%; border-radius: 15px; min-height: clamp(172px, 15.8vw, 222px);
+}
+.rp-carousel-services .rp-slide-link {
+  display: flex; align-items: flex-end; height: 100%; text-decoration: none; color: white;
+  padding: clamp(22px, 2.7vw, 42px);
+}
+.rp-carousel-services .rp-slide-link:focus-visible { outline-color: var(--carousel-lime); outline-offset: -5px; }
+.rp-carousel-services .rp-slide img { width: 70%; left: auto; object-position: center 53%; }
+.rp-carousel-services .rp-slide::after {
+  background: linear-gradient(88deg, #10382f 0%, #10382f 26%, #10382ff2 38%, #10382f6b 62%, #10382f12 100%);
+}
+.rp-carousel-services .rp-slide-title {
+  font-size: clamp(25px, 3vw, 48px); line-height: 1.05; font-weight: 640; letter-spacing: -.045em;
+  max-width: 15ch; color: white;
+}
+.rp-slide-action {
+  display: inline-flex; align-items: center; gap: .65em; margin-top: 15px; color: var(--carousel-lime);
+  font-size: clamp(.82rem, 1.05vw, .97rem); font-weight: 640; line-height: 1.3;
+}
+.rp-slide-link:hover .rp-slide-action { text-decoration: underline; text-underline-offset: 3px; }
+.rp-carousel-services .rp-carousel-controls { min-height: 47px; margin-top: 5px; }
+@media (max-width: 800px) {
+  .rp-carousel-hero { min-height: 570px; }
+  .rp-carousel-hero .rp-slide-title { font-size: clamp(32px, 5.2vw, 44px); }
+}
+@media (max-width: 630px) {
+  .rp-carousel-hero {
+    --hero-pad: 18px; height: clamp(232px, 33vh, 305px); min-height: 0; border-radius: 13px;
+  }
+  .rp-carousel-hero .rp-carousel-brand { font-size: 22px; }
+  .rp-carousel-hero .rp-slide { padding-bottom: 69px; }
+  .rp-carousel-hero .rp-slide-title { font-size: clamp(28px, 6.25vw, 39px); }
+  .rp-carousel-hero .rp-slide img { object-position: center 48%; }
+  .rp-carousel-hero .rp-carousel-controls { bottom: 12px; }
+  .rp-carousel-services .rp-carousel-track { gap: 8px; }
+  .rp-carousel-services .rp-slide { flex-basis: 88%; min-height: 165px; }
+  .rp-carousel-services .rp-slide-link { padding: 18px; }
+  .rp-carousel-services .rp-slide-title { max-width: 12ch; }
+  .rp-carousel-services .rp-slide::after { background: linear-gradient(90deg, #10382ff5 3%, #10382fd9 39%, #10382f50 90%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-carousel * { transition: none !important; scroll-behavior: auto !important; }
+}

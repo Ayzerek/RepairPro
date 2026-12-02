@@ -1,0 +1,6 @@
+.rp-courier-map { display: grid; gap: 8px; margin-block: 12px; min-width: 0; }
+.rp-map-plane { height: clamp(240px, 32vh, 390px); border-radius: 12px; border: 1px solid #c8d4c8; overflow: hidden; background: #e7ece3; }
+.rp-map-info { margin: 0; color: #405b4c; font-size: .875rem; }
+.rp-map-ref { color: #115f49; width: fit-content; font-size: .84rem; text-underline-offset: 3px; }
+.rp-map-plane .leaflet-control-attribution a { color: #07503d; font-weight: 500; }
+@media print { .rp-courier-map { display: none; } }

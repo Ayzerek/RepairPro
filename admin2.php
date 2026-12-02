@@ -97,8 +97,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception('Қойма мәліметтерін тексеріңіз');
                 }
 
+                $columns = $pdo->query("SHOW COLUMNS FROM inventory")->fetchAll(PDO::FETCH_COLUMN);
+                $partColumn = in_array("item_name", $columns, true) ? "item_name" : "name";
                 $s = $pdo->prepare(
-                    "INSERT INTO inventory(item_name,quantity,price) VALUES(?,?,?)"
+                    "INSERT INTO inventory($partColumn,quantity,price) VALUES(?,?,?)"
                 );
                 $s->execute([$name, $qty, $price]);
                 $success = 'Тауар қосылды.';
@@ -159,7 +161,7 @@ $requests = $pdo->query(
      FROM requests r
      LEFT JOIN users c ON r.client_id=c.id
      LEFT JOIN users m ON r.master_id=m.id
-     ORDER BY r.id DESC"
+     ORDER BY r.id DESC" . ($page === 'dashboard' ? ' LIMIT 5' : '')
 )->fetchAll(PDO::FETCH_ASSOC);
 
 $revenue = (float)$pdo->query(
@@ -167,338 +169,141 @@ $revenue = (float)$pdo->query(
      WHERE status IN ('Дайын','Клиентке берілді')"
 )->fetchColumn();
 
+function adminStatus($value): string {
+    $style = match ($value) {
+        'Жаңа' => 'new',
+        'Дайын', 'Клиентке берілді' => 'done',
+        'Диагностика', 'Жөнделуде', 'Тексерілуде' => 'progress',
+        default => 'other'
+    };
+    return '<span class="order-state ' . $style . '">' . h($value) . '</span>';
+}
+function noRows(int $span, string $text): void {
+    echo '<tr><td class="no-rows" colspan="' . $span . '">' . h($text) . '</td></tr>';
+}
+require_once __DIR__.'/desktop_assets/staff_shell.php';
+$groups = [
+    'Жұмыс орны' => [
+        ['dashboard','Шолу','?page=dashboard','dashboard'],
+        ['orders','Тапсырыстар','?page=orders','orders'],
+        ['service','Сервис орталығы','staff_service.php','schedule'],
+        ['stages','Жөндеу кезеңдері','?page=stages','stages'],
+        ['notifications','Хабарландырулар','?page=notifications','notifications']
+    ],
+    'Ресурстар' => [
+        ['masters','Шеберлер','?page=masters','masters'],
+        ['clients','Клиенттер','?page=clients','clients'],
+        ['inventory','Қойма','?page=inventory','inventory']
+    ],
+    'Есеп және бақылау' => [
+        ['finance','Қаржы','?page=finance','finance'],
+        ['reports','Есеп беру','?page=reports','reports'],
+        ['logs','Әрекеттер тарихы','?page=logs','logs']
+    ]
+];
 $titles = [
-    'dashboard'=>'Статистика және аналитика',
-    'orders'=>'Тапсырыстарды басқару',
-    'masters'=>'Мастерлерді басқару',
-    'inventory'=>'Қойма жүйесі',
-    'clients'=>'Клиенттер базасы',
-    'finance'=>'Қаржы бөлімі',
-    'stages'=>'Жөндеу кезеңдері',
-    'notifications'=>'Хабарландырулар',
-    'reports'=>'Есеп беру',
-    'logs'=>'Әкімшілік бақылау'
+    'dashboard'=>'Жұмыс үстелі','orders'=>'Тапсырыстар','masters'=>'Шеберлер',
+    'inventory'=>'Қойма','clients'=>'Клиенттер','finance'=>'Қаржы','stages'=>'Жөндеу кезеңдері',
+    'notifications'=>'Хабарландырулар','reports'=>'Есеп беру','logs'=>'Әрекеттер тарихы'
 ];
+$today = new DateTimeImmutable('today', new DateTimeZone('Asia/Almaty'));
+$months = ['қаңтар','ақпан','наурыз','сәуір','мамыр','маусым','шілде','тамыз','қыркүйек','қазан','қараша','желтоқсан'];
+$localDate = $today->format('j').' '.$months[(int)$today->format('n') - 1].' '.$today->format('Y');
 ?>
+<!doctype html>
+<html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title><?=h($titles[$page])?> · RepairPro</title>
+<link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/admin.css"><script src="desktop_assets/staff-nav.js" defer></script>
+<?php if ($page==='dashboard'): ?><link rel="stylesheet" href="desktop_assets/stats.css"><script defer src="desktop_assets/stats.js"></script><?php endif ?>
+</head><body class="staff-app"><div class="staff-layout">
+<?php rpStaffSidebar($groups, $page, '?page=dashboard', 'Әкімші кабинеті', 'login2.php', 'Шығу'); ?>
+<main class="staff-main"><div class="staff-crumb"><span>RepairPro <i>/</i> Әкімші кабинеті</span><time datetime="<?=h($today->format('Y-m-d'))?>"><?=rpStaffIcon('schedule')?> <?=h($localDate)?></time></div>
+<header class="staff-title"><h1><?=h($titles[$page])?></h1>
+<?php if ($page==='dashboard'): ?><a class="action" href="staff_service.php?view=intake"><?=rpStaffIcon('intake')?> QR арқылы қабылдау</a><?php endif ?>
+</header>
+<?php if ($error): ?><div class="staff-alert danger" role="alert"><?=h($error)?></div><?php endif ?>
+<?php if ($success): ?><div class="staff-alert" role="status"><?=h($success)?></div><?php endif ?>
 
-<!DOCTYPE html>
-<html lang="kk">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RepairPro Admin</title>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
-
-<style>
-body {background:#f1f5f9;color:#1e293b;font-family:Arial,sans-serif}
-.sidebar {background:#101827;color:white;min-height:100vh;padding:24px 14px}
-.logo {font-size:23px;font-weight:bold;margin-bottom:30px}
-.menu a {display:flex;gap:12px;align-items:center;padding:13px 14px;color:#bdc8d9;text-decoration:none;border-radius:9px;margin-bottom:6px}
-.menu a:hover,.menu a.active {background:#2563eb;color:white}
-.content {padding:30px}
-.topbar {background:white;padding:17px 22px;border-radius:12px;margin-bottom:24px}
-.card-box {border:0;border-radius:13px;padding:22px;box-shadow:0 4px 15px #0f172a0d;height:100%}
-.card-box h2 {font-weight:bold;margin:10px 0 0}
-.section {background:white;padding:23px;border-radius:13px;box-shadow:0 4px 15px #0f172a0a}
-.icon {font-size:24px;color:#2563eb}
-.table th {background:#f8fafc;white-space:nowrap}
-@media(max-width:767px){.sidebar{min-height:auto}.content{padding:14px}}
-.hero-3d {
-    background: linear-gradient(120deg, #101827, #243b70);
-    border-radius: 18px;
-    padding: 20px;
-    color: white;
-    display: flex;
-    align-items: center;
-    min-height: 300px;
-    overflow: hidden;
-    margin-bottom: 25px;
-}
-
-.hero-text {
-    flex: 1;
-    padding: 20px;
-}
-
-.hero-text h2 {
-    font-size: 30px;
-    font-weight: bold;
-}
-
-#hero3d {
-    flex: 1;
-    min-width: 0;
-    height: 280px;
-}
-
-@media(max-width:700px) {
-    .hero-3d {
-        flex-direction: column;
-    }
-    #hero3d {
-        width: 100%;
-        height: 250px;
-    }
-}
-</style>
-</head>
-
-<body>
-<div class="container-fluid">
-<div class="row">
-
-<!-- ЖЕКЕ МӘЗІР -->
-<aside class="col-md-2 sidebar">
-<div class="logo"><i class="fa-solid fa-screwdriver-wrench"></i> RepairPro</div>
-
-<nav class="menu">
-<a class="<?= $page==='dashboard'?'active':'' ?>" href="?page=dashboard"><i class="fa-solid fa-chart-pie"></i> Dashboard</a>
-<a class="<?= $page==='orders'?'active':'' ?>" href="?page=orders"><i class="fa-solid fa-list"></i> Тапсырыстар</a>
-<a href="staff_service.php"><i class="fa-solid fa-calendar-check"></i> Сервис орталығы</a>
-<a class="<?= $page==='masters'?'active':'' ?>" href="?page=masters"><i class="fa-solid fa-user-gear"></i> Мастерлер</a>
-<a class="<?= $page==='inventory'?'active':'' ?>" href="?page=inventory"><i class="fa-solid fa-box"></i> Қойма</a>
-<a class="<?= $page==='clients'?'active':'' ?>" href="?page=clients"><i class="fa-solid fa-users"></i> Клиенттер</a>
-<a class="<?= $page==='finance'?'active':'' ?>" href="?page=finance"><i class="fa-solid fa-wallet"></i> Қаржы</a>
-<a class="<?= $page==='stages'?'active':'' ?>" href="?page=stages"><i class="fa-solid fa-list-check"></i> Жөндеу кезеңдері</a>
-<a class="<?= $page==='notifications'?'active':'' ?>" href="?page=notifications"><i class="fa-solid fa-bell"></i> Хабарландырулар</a>
-<a class="<?= $page==='reports'?'active':'' ?>" href="?page=reports"><i class="fa-solid fa-file-pdf"></i> Есеп беру</a>
-<a class="<?= $page==='logs'?'active':'' ?>" href="?page=logs"><i class="fa-solid fa-clock-rotate-left"></i> Әрекеттер тарихы</a>
-<hr>
-<a href="login2.php"><i class="fa-solid fa-right-from-bracket"></i> Шығу</a>
-</nav>
-</aside>
-
-<!-- НЕГІЗГІ БӨЛІМ -->
-<main class="col-md-10 content">
-
-<div class="topbar d-flex justify-content-between align-items-center">
-<div>
-<h4 class="fw-bold mb-1"><?= h($titles[$page]) ?></h4>
-<small class="text-muted">RepairPro басқару жүйесі</small>
-</div>
-<span class="badge bg-primary p-2">ADMIN</span>
-</div>
-
-<?php if($error): ?><div class="alert alert-danger"><?=h($error)?></div><?php endif; ?>
-<?php if($success): ?><div class="alert alert-success"><?=h($success)?></div><?php endif; ?>
-
-<?php if($page==='dashboard'): ?>
-<div class="row g-3">
-<?php
-$stats = [
- ['Барлық тапсырыс',$totalOrders,'fa-clipboard-list'],
- ['Жаңа тапсырыс',$newOrders,'fa-bell'],
- ['Аяқталған',$doneOrders,'fa-circle-check'],
- ['Клиенттер',$totalClients,'fa-users'],
- ['Мастерлер',$totalMasters,'fa-user-gear'],
- ['Жалпы табыс',number_format($revenue,0,'.',' ').' ₸','fa-wallet']
-];
-foreach($stats as $st):
+<?php if ($page==='dashboard'):
+    $otherOrders = max(0, $totalOrders - $newOrders - $doneOrders);
+    $newPct = $totalOrders ? round($newOrders * 100 / $totalOrders, 2) : 0;
+    $activeEnd = $totalOrders ? round(($newOrders + $otherOrders) * 100 / $totalOrders, 2) : 0;
 ?>
-<div class="col-sm-6 col-lg-4">
-<div class="card card-box">
-<i class="fa-solid <?=h($st[2])?> icon"></i>
-<div class="text-muted mt-3"><?=h($st[0])?></div>
-<h2><?=h($st[1])?></h2>
-</div>
-</div>
-<?php endforeach; ?>
-</div>
+<div class="dashboard-grid"><section class="status-panel" data-stats-admin-ring>
+  <div class="panel-top"><h2>Тапсырыстарға шолу</h2><?=rpStaffIcon('orders')?></div>
+  <div class="status-body"><div class="status-ring<?=$totalOrders ? '' : ' none'?>" style="--new-end:<?=$newPct?>%;--active-end:<?=$activeEnd?>%">
+    <div><strong><?=$totalOrders?></strong><small>барлық уақыт</small></div></div>
+    <ul class="legend"><li><span>Жаңа</span><b data-state="new"><?=$newOrders?></b></li><li><span>Өзге күйлер</span><b data-state="other"><?=$otherOrders?></b></li><li><span>Аяқталған</span><b data-state="done"><?=$doneOrders?></b></li></ul>
+  </div>
+</section>
+<div class="metric-grid">
+  <a class="metric" href="?page=clients"><span class="metric-icon"><?=rpStaffIcon('clients')?></span><span>Клиенттер</span><strong><?=$totalClients?></strong></a>
+  <a class="metric" href="?page=masters"><span class="metric-icon sage"><?=rpStaffIcon('masters')?></span><span>Шеберлер</span><strong><?=$totalMasters?></strong></a>
+  <a class="metric wide" href="?page=finance"><span class="metric-icon"><?=rpStaffIcon('finance')?></span><span>Жалпы табыс</span><strong><?=number_format($revenue,0,'.',' ')?> <small>₸</small></strong></a>
+</div></div>
+<?php require __DIR__.'/desktop_assets/stats.php'; ?>
+<section class="staff-panel"><div class="panel-heading"><h2>Соңғы тапсырыстар</h2><a class="text-link" href="?page=orders">Барлығын көру <?=rpStaffIcon('arrow')?></a></div>
+<div class="table-wrap"><table><thead><tr><th>Нөмірі</th><th>Клиент</th><th>Құрылғы</th><th>Күйі</th></tr></thead><tbody>
+<?php foreach(array_slice($requests,0,5) as $r): ?><tr>
+  <td><a class="order-id" href="staff_service.php?view=orders&amp;id=<?=(int)$r['id']?>">RP-<?=str_pad((string)$r['id'],4,'0',STR_PAD_LEFT)?></a></td><td><?=h($r['client_name'])?></td><td><?=h($r['device'] ?? $r['device_type'] ?? '')?></td><td><?=adminStatus($r['status'])?></td>
+</tr><?php endforeach; if (!$requests) noRows(4,'Әзірге тапсырыс жоқ.'); ?>
+</tbody></table></div></section>
 
-<div class="section mt-4">
-<h5>Соңғы тапсырыстар</h5>
-<div class="table-responsive">
-<table class="table">
-<tr><th>ID</th><th>Клиент</th><th>Құрылғы</th><th>Статус</th></tr>
-<?php foreach(array_slice($requests,0,5) as $r): ?>
-<tr>
-<td><?= (int)$r['id'] ?></td>
-<td><?=h($r['client_name'])?></td>
-<td><?=h($r['device'])?></td>
-<td><?=h($r['status'])?></td>
-</tr>
-<?php endforeach; ?>
-</table>
-</div>
-</div>
+<?php elseif ($page==='orders'): ?>
+<section class="staff-panel"><div class="panel-heading"><h2>Барлық тапсырыстар</h2><span class="record-count"><?=$totalOrders?> тапсырыс</span></div>
+<div class="table-wrap"><table class="orders-table"><thead><tr><th>Нөмірі</th><th>Клиент</th><th>Құрылғы және ақау</th><th>Шебер</th><th>Күйі</th><th>Басқару</th></tr></thead><tbody>
+<?php foreach($requests as $r): $id=(int)$r['id']; ?><tr>
+<td><a class="order-id" href="staff_service.php?view=orders&amp;id=<?=$id?>">RP-<?=str_pad((string)$id,4,'0',STR_PAD_LEFT)?></a></td>
+<td><?=h($r['client_name'])?></td><td><strong><?=h($r['device'] ?? $r['device_type'] ?? '')?></strong><small class="cell-note"><?=h($r['problem'] ?? $r['description'] ?? '')?></small></td><td><?=h($r['master_name']??'Тағайындалмаған')?></td><td><?=adminStatus($r['status'])?></td><td>
+<form method="post" class="table-form"><input type="hidden" name="csrf_token" value="<?=h($csrf)?>"><input type="hidden" name="action" value="status"><input type="hidden" name="id" value="<?=$id?>">
+<select name="status" aria-label="Тапсырыстың күйі"><?php foreach(['Жаңа','Диагностика','Жөнделуде','Тексерілуде','Дайын','Клиентке берілді'] as $s): ?><option <?= $r['status']===$s ? 'selected' : '' ?> value="<?=h($s)?>"><?=h($s)?></option><?php endforeach ?></select><button>Сақтау</button></form>
+<form method="post" class="table-form"><input type="hidden" name="csrf_token" value="<?=h($csrf)?>"><input type="hidden" name="action" value="assign"><input type="hidden" name="id" value="<?=$id?>">
+<select name="master_id" aria-label="Шебер"><?php foreach($masters as $m): ?><option value="<?=(int)$m['id']?>" <?= ((int)$r['master_id']===(int)$m['id']) ? 'selected' : '' ?>><?=h($m['full_name'])?></option><?php endforeach ?></select><button <?=!$masters ? 'disabled' : ''?>>Бекіту</button></form>
+</td></tr><?php endforeach; if (!$requests) noRows(6,'Әзірге тапсырыс жоқ.'); ?>
+</tbody></table></div></section>
 
-<?php elseif($page==='orders'): ?>
-<div class="section">
-<h5>Барлық тапсырыстар</h5>
-<div class="table-responsive">
-<table class="table table-hover">
-<tr><th>ID</th><th>Клиент</th><th>Құрылғы</th><th>Мәселе</th><th>Мастер</th><th>Статус</th><th>Басқару</th></tr>
-<?php foreach($requests as $r): ?>
-<tr>
-<td><a href="staff_service.php?view=orders&amp;id=<?=(int)$r['id']?>">#<?=(int)$r['id']?></a></td>
-<td><?=h($r['client_name'])?></td>
-<td><?=h($r['device'])?></td>
-<td><?=h($r['problem'])?></td>
-<td><?=h($r['master_name']??'Тағайындалмаған')?></td>
-<td><?=h($r['status'])?></td>
-<td>
-<form method="post" class="d-flex gap-1 mb-2">
-<input type="hidden" name="csrf_token" value="<?=h($csrf)?>">
-<input type="hidden" name="action" value="status">
-<input type="hidden" name="id" value="<?=$r['id']?>">
-<select name="status" class="form-select form-select-sm">
-<?php foreach(['Жаңа','Диагностика','Жөнделуде','Тексерілуде','Дайын','Клиентке берілді'] as $s): ?>
-<option <?=($r['status']===$s?'selected':'')?> value="<?=h($s)?>"><?=h($s)?></option>
-<?php endforeach; ?>
-</select><button class="btn btn-sm btn-primary">OK</button>
-</form>
-<form method="post" class="d-flex gap-1">
-<input type="hidden" name="csrf_token" value="<?=h($csrf)?>">
-<input type="hidden" name="action" value="assign">
-<input type="hidden" name="id" value="<?=$r['id']?>">
-<select name="master_id" class="form-select form-select-sm">
-<?php foreach($masters as $m): ?>
-<option value="<?=$m['id']?>" <?=((int)$r['master_id']===(int)$m['id']?'selected':'')?>><?=h($m['full_name'])?></option>
-<?php endforeach; ?>
-</select><button class="btn btn-sm btn-success">+</button>
-</form>
-</td>
-</tr>
-<?php endforeach; ?>
-</table>
-</div>
-</div>
+<?php elseif ($page==='clients' || $page==='masters'):
+    $isMaster = $page==='masters'; $people = $isMaster ? $masters : $clients; ?>
+<section class="staff-panel"><div class="panel-heading"><h2><?=$isMaster ? 'Шеберлер тізімі' : 'Клиенттер тізімі'?></h2><span class="record-count"><?=count($people)?> адам</span></div>
+<div class="table-wrap"><table><thead><tr><th>ID</th><th>Аты-жөні</th><th>Электрондық пошта</th><th>Телефон</th><?php if ($isMaster): ?><th>Тапсырыс саны</th><?php endif ?></tr></thead><tbody>
+<?php foreach($people as $person): ?><tr><td class="cell-id">#<?=(int)$person['id']?></td><td><strong><?=h($person['full_name'])?></strong></td><td><?=h($person['email'])?></td><td><?=h($person['phone'])?></td>
+<?php if ($isMaster): $s=$pdo->prepare('SELECT COUNT(*) FROM requests WHERE master_id=?'); $s->execute([$person['id']]); ?><td><?=(int)$s->fetchColumn()?></td><?php endif ?></tr>
+<?php endforeach; if (!$people) noRows($isMaster ? 5 : 4, $isMaster ? 'Тіркелген шебер жоқ.' : 'Тіркелген клиент жоқ.'); ?>
+</tbody></table></div></section>
 
-<?php elseif($page==='masters'): ?>
-<div class="section">
-<h5>Мастерлер тізімі</h5>
-<table class="table">
-<tr><th>ID</th><th>Аты-жөні</th><th>Email</th><th>Телефон</th><th>Тапсырыс саны</th></tr>
-<?php foreach($masters as $m):
-$s=$pdo->prepare("SELECT COUNT(*) FROM requests WHERE master_id=?");
-$s->execute([$m['id']]);
-$count=$s->fetchColumn();
-?>
-<tr><td><?=$m['id']?></td><td><?=h($m['full_name'])?></td><td><?=h($m['email'])?></td><td><?=h($m['phone'])?></td><td><?=$count?></td></tr>
-<?php endforeach; ?>
-</table>
-</div>
+<?php elseif ($page==='inventory'): ?>
+<section class="staff-panel"><div class="panel-heading"><h2>Қоймаға бөлшек қосу</h2></div>
+<form method="post" class="inventory-form"><input type="hidden" name="csrf_token" value="<?=h($csrf)?>"><input type="hidden" name="action" value="add_item">
+<label>Бөлшек атауы<input name="item_name" required></label><label>Саны<input type="number" name="quantity" min="0" required></label>
+<label>Бағасы, ₸<input type="number" name="price" min="0" step=".01" required></label><button class="action">Қосу</button></form></section>
+<section class="staff-panel"><div class="panel-heading"><h2>Қоймадағы бөлшектер</h2><span class="record-count"><?=count($inventory)?> атау</span></div>
+<div class="table-wrap"><table><thead><tr><th>ID</th><th>Атауы</th><th>Саны</th><th>Бағасы</th><th>Басқару</th></tr></thead><tbody>
+<?php foreach($inventory as $i): ?><tr><td class="cell-id">#<?=(int)$i['id']?></td><td><?=h($i['item_name']??$i['name'])?></td>
+<td><?=(int)$i['quantity']?> <?php if($i['quantity']<=3): ?><span class="stock-low">Аз қалды</span><?php endif ?></td>
+<td><?=number_format((float)$i['price'],2,'.',' ')?> ₸</td><td><form method="post" onsubmit="return confirm('Өшіресіз бе?')">
+<input type="hidden" name="csrf_token" value="<?=h($csrf)?>"><input type="hidden" name="action" value="delete_item"><input type="hidden" name="id" value="<?=(int)$i['id']?>"><button class="delete-btn">Өшіру</button></form></td></tr>
+<?php endforeach; if (!$inventory) noRows(5,'Қоймаға бөлшек қосылмаған.'); ?></tbody></table></div></section>
 
-<?php elseif($page==='inventory'): ?>
-<div class="section">
-<h5>Қоймаға тауар қосу</h5>
-<form method="post" class="row g-2 mb-4">
-<input type="hidden" name="csrf_token" value="<?=h($csrf)?>">
-<input type="hidden" name="action" value="add_item">
-<div class="col-md-5"><input name="item_name" class="form-control" placeholder="Бөлшек атауы" required></div>
-<div class="col-md-2"><input type="number" name="quantity" class="form-control" placeholder="Саны" min="0" required></div>
-<div class="col-md-3"><input type="number" name="price" class="form-control" placeholder="Бағасы" min="0" step=".01" required></div>
-<div class="col-md-2"><button class="btn btn-primary w-100">Қосу</button></div>
-</form>
-<table class="table">
-<tr><th>ID</th><th>Атауы</th><th>Саны</th><th>Бағасы</th><th>Әрекет</th></tr>
-<?php foreach($inventory as $i): ?>
-<tr>
-<td><?=$i['id']?></td><td><?=h($i['item_name'])?></td>
-<td><?=$i['quantity']?> <?php if($i['quantity']<=3): ?><span class="badge bg-danger">Аз қалды</span><?php endif; ?></td>
-<td><?=h($i['price'])?> ₸</td>
-<td>
-<form method="post" onsubmit="return confirm('Өшіресіз бе?')">
-<input type="hidden" name="csrf_token" value="<?=h($csrf)?>">
-<input type="hidden" name="action" value="delete_item">
-<input type="hidden" name="id" value="<?=$i['id']?>">
-<button class="btn btn-sm btn-danger">Өшіру</button>
-</form>
-</td>
-</tr>
-<?php endforeach; ?>
-</table>
-</div>
+<?php elseif ($page==='finance' || $page==='reports'): ?>
+<section class="staff-panel"><div class="panel-heading"><h2><?=$page==='finance' ? 'Аяқталған тапсырыстар' : 'Тапсырыстар есебі'?></h2><?php if ($page==='reports'): ?><button class="action" onclick="window.print()"><?=rpStaffIcon('print')?> Басып шығару / PDF</button><?php endif ?></div>
+<div class="report-numbers"><?php if ($page==='reports'): ?><div><span>Барлық тапсырыс</span><strong><?=$totalOrders?></strong></div><?php endif ?>
+<div><span>Аяқталған тапсырыс</span><strong><?=$doneOrders?></strong></div><div><span>Жалпы табыс</span><strong><?=number_format($revenue,2,'.',' ')?> ₸</strong></div></div></section>
 
-<?php elseif($page==='clients'): ?>
-<div class="section">
-<h5>Клиенттер базасы</h5>
-<table class="table">
-<tr><th>ID</th><th>Аты-жөні</th><th>Email</th><th>Телефон</th></tr>
-<?php foreach($clients as $c): ?>
-<tr><td><?=$c['id']?></td><td><?=h($c['full_name'])?></td><td><?=h($c['email'])?></td><td><?=h($c['phone'])?></td></tr>
-<?php endforeach; ?>
-</table>
-</div>
+<?php elseif ($page==='stages'): ?>
+<section class="staff-panel"><div class="panel-heading"><h2>Жөндеу реті</h2><a class="text-link" href="?page=orders">Тапсырыстарға өту <?=rpStaffIcon('arrow')?></a></div>
+<ol class="stage-list"><?php foreach(['Қабылданды','Диагностика','Жөнделуде','Тексерілуде','Дайын','Клиентке берілді'] as $stage): ?><li><?=h($stage)?></li><?php endforeach ?></ol></section>
 
-<?php elseif($page==='finance'): ?>
-<div class="section">
-<h5>Қаржы есебі</h5>
-<div class="card card-box mt-3">
-<div class="text-muted">Аяқталған тапсырыстар сомасы</div>
-<h2><?=number_format($revenue,2,'.',' ')?> ₸</h2>
-</div>
-<p class="text-muted mt-3">Шығындар мен таза пайда үшін жеке қаржы жазбалары кестесі қажет.</p>
-</div>
+<?php elseif ($page==='notifications'): $low=array_filter($inventory,fn($i)=>(int)$i['quantity']<=3); ?>
+<section class="staff-panel"><div class="panel-heading"><h2>Соңғы хабарламалар</h2></div><div class="message-list">
+<?php if ($newOrders>0): ?><a href="?page=orders"><?=rpStaffIcon('orders')?><span><strong>Жаңа тапсырыстар</strong><small><?=$newOrders?> тапсырыс келіп түсті.</small></span><?=rpStaffIcon('arrow')?></a><?php endif ?>
+<?php foreach($low as $i): ?><a href="?page=inventory"><?=rpStaffIcon('inventory')?><span><strong><?=h($i['item_name'] ?? $i['name'])?></strong><small>Қоймада <?=(int)$i['quantity']?> дана қалды.</small></span><?=rpStaffIcon('arrow')?></a><?php endforeach ?>
+<?php if(!$newOrders && !$low): ?><p class="empty-note">Қазір жаңа хабарландыру жоқ.</p><?php endif ?></div></section>
 
-<?php elseif($page==='stages'): ?>
-<div class="section">
-<h5>Жөндеу кезеңдері</h5>
-<div class="row g-3">
-<?php foreach(['Қабылданды','Диагностика','Жөнделуде','Тексерілуде','Дайын','Клиентке берілді'] as $stage): ?>
-<div class="col-md-4"><div class="card card-box"><i class="fa-solid fa-gears icon"></i><h5 class="mt-3"><?=h($stage)?></h5></div></div>
-<?php endforeach; ?>
-</div>
-<p class="text-muted mt-3">Тапсырыстың нақты кезеңін өзгерту үшін «Тапсырыстар» бөліміне өтіңіз.</p>
-</div>
-
-<?php elseif($page==='notifications'): ?>
-<div class="section">
-<h5>Хабарландырулар</h5>
-<?php if($newOrders>0): ?>
-<div class="alert alert-info">Сізде <?=$newOrders?> жаңа тапсырыс бар.</div>
-<?php endif; ?>
-<?php
-$low = array_filter($inventory,fn($i)=>(int)$i['quantity']<=3);
-foreach($low as $i):
-?>
-<div class="alert alert-warning">Қоймада <?=h($i['item_name'])?> аз қалды: <?=$i['quantity']?> дана.</div>
-<?php endforeach; ?>
-<?php if($newOrders===0 && !$low): ?>
-<p class="text-muted">Қазір жаңа хабарландыру жоқ.</p>
-<?php endif; ?>
-</div>
-
-<?php elseif($page==='reports'): ?>
-<div class="section">
-<h5>Есеп беру</h5>
-<p>Тапсырыстар саны: <?=$totalOrders?></p>
-<p>Аяқталған тапсырыстар: <?=$doneOrders?></p>
-<p>Жалпы табыс: <?=number_format($revenue,2)?> ₸</p>
-<button onclick="window.print()" class="btn btn-primary"><i class="fa-solid fa-print"></i> Есепті басып шығару / PDF сақтау</button>
-<p class="text-muted mt-3">Excel экспорты бұл нұсқада әлі қосылған жоқ.</p>
-</div>
-
-<?php elseif($page==='logs'): ?>
-<div class="section">
-<h5>Әкімшілік әрекеттер тарихы</h5>
-<?php
-try {
-$logs=$pdo->query(
-"SELECT l.*,u.full_name FROM admin_logs l
-LEFT JOIN users u ON l.admin_id=u.id
-ORDER BY l.id DESC"
-)->fetchAll(PDO::FETCH_ASSOC);
-?>
-<table class="table">
-<tr><th>Админ</th><th>Әрекет</th><th>Уақыты</th></tr>
-<?php foreach($logs as $l): ?>
-<tr><td><?=h($l['full_name'])?></td><td><?=h($l['action_text'])?></td><td><?=h($l['created_at'])?></td></tr>
-<?php endforeach; ?>
-</table>
-<?php } catch(Throwable $e) { ?>
-<p class="text-muted">Әрекеттер журналының кестесін жасау қажет.</p>
-<?php } ?>
-</div>
-<?php endif; ?>
-
-<footer class="text-center text-muted mt-5">
-RepairPro © <?=date('Y')?> | Admin Panel
-</footer>
-
-</main>
-</div>
-</div>
-</body>
-</html>
+<?php elseif ($page==='logs'): ?>
+<section class="staff-panel"><div class="panel-heading"><h2>Әкімшілік әрекеттер</h2></div>
+<?php try { $logs=$pdo->query('SELECT l.*,u.full_name FROM admin_logs l LEFT JOIN users u ON l.admin_id=u.id ORDER BY l.id DESC')->fetchAll(PDO::FETCH_ASSOC); ?>
+<div class="table-wrap"><table><thead><tr><th>Әкімші</th><th>Әрекет</th><th>Уақыты</th></tr></thead><tbody>
+<?php $actions=['status'=>'Тапсырыстың күйін өзгерту','assign'=>'Шебер тағайындау','add_item'=>'Қоймаға бөлшек қосу','delete_item'=>'Қоймадан бөлшек өшіру']; foreach($logs as $l): ?><tr><td><?=h($l['full_name'] ?: '#'.(int)$l['admin_id'])?></td><td><?=h($actions[$l['action_text']] ?? $l['action_text'])?></td><td><?=h($l['created_at'])?></td></tr><?php endforeach; if (!$logs) noRows(3,'Әзірге әрекет тіркелмеген.'); ?></tbody></table></div>
+<?php } catch (Throwable $e) { ?><p class="empty-note">Әрекеттер журналы қолжетімсіз.</p><?php } ?></section>
+<?php endif ?>
+</main></div></body></html>

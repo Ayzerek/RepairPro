@@ -10,6 +10,8 @@ if (!$staffId || !in_array($role, ['admin', 'master'], true)) {
     exit;
 }
 require_once __DIR__ . '/repair_service.php';
+require_once __DIR__ . '/courier_tracking.php';
+require_once __DIR__ . '/desktop_assets/staff_shell.php';
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
@@ -89,8 +91,8 @@ function listTable(array $rows, string $view, array $courierStates): void {
 
 $tabs = ['schedule'=>'Қабылдау кестесі','courier'=>'Курьер кезегі','intake'=>'QR қабылдау','warranty'=>'Кепілдік','orders'=>'Өтінімдер'];
 $courierStates = ['requested'=>'Курьер сұралды','assigned'=>'Курьер тағайындалды','picked_up'=>'Құрылғы алынды','delivered'=>'Сервиске жеткізілді'];
-$nextStates = ['requested'=>'assigned','assigned'=>'picked_up','picked_up'=>'delivered'];
-$courierActions = ['assigned'=>'Курьерді тағайындау','picked_up'=>'Клиенттен алынғанын белгілеу','delivered'=>'Сервиске жеткізілгенін белгілеу'];
+$nextStates = ['requested'=>'assigned','picked_up'=>'delivered'];
+$courierActions = ['assigned'=>'Курьерді тағайындау','delivered'=>'Сервиске жеткізілгенін белгілеу'];
 $view = field($_GET, 'view');
 if (!isset($tabs[$view])) $view = 'schedule';
 $source = $_SERVER['REQUEST_METHOD'] === 'POST' ? $_POST : $_GET;
@@ -98,7 +100,8 @@ $id = filter_var($source['id'] ?? 0, FILTER_VALIDATE_INT, ['options'=>['min_rang
 $csrf = $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32));
 $today = (new DateTimeImmutable('today', new DateTimeZone('Asia/Almaty')))->format('Y-m-d');
 $day = field($_GET, 'day') ?: $today;
-$active = null; $rows = []; $free = []; $error = '';
+$active = null; $courier = null; $rows = []; $free = []; $error = '';
+$trackingRequest = $_SERVER['REQUEST_METHOD'] === 'GET' && field($_GET, 'tracking') === '1';
 $notice = $_SESSION['service_notice'] ?? '';
 unset($_SESSION['service_notice']);
 
@@ -119,8 +122,19 @@ try {
                 $message = 'Құрылғы қабылданды.';
                 break;
             case 'courier':
-                repairStaffCourier($pdo, $staffId, $role, $id, field($_POST, 'next'));
+                $next = field($_POST, 'next');
+                if (!in_array($next, $nextStates, true)) serviceFail('Құрылғыны алу үшін курьер клиенттің кодын енгізуі керек.', 409);
+                if ($next === 'delivered') courierStaffState($pdo, $staffId, $role, $id);
+                repairStaffCourier($pdo, $staffId, $role, $id, $next);
                 $message = 'Курьердің күйі жаңартылды.';
+                break;
+            case 'invite':
+                courierStaffInvite($pdo, $staffId, $role, $id);
+                $message = 'Курьердің жеке сілтемесі жасалды.';
+                break;
+            case 'revoke_invite':
+                courierStaffRevoke($pdo, $staffId, $role, $id);
+                $message = 'Курьер сілтемесінің күші жойылды.';
                 break;
             case 'warranty':
                 repairStaffWarranty($pdo, $staffId, $role, $id, field($_POST, 'until'), field($_POST, 'terms'), field($_POST, 'part'));
@@ -132,6 +146,13 @@ try {
         $_SESSION['service_notice'] = $message;
         serviceRedirect(['view'=>$view,'id'=>$id]);
     }
+    if ($trackingRequest) {
+        if (!$id) serviceFail('Өтінім нөмірін тексеріңіз.');
+        $state = courierStaffState($pdo, $staffId, $role, $id);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['location'=>$state['location'],'sharing'=>$state['sharing'],'courier_status'=>$state['courier_status']], JSON_THROW_ON_ERROR);
+        exit;
+    }
     if (isset($_GET['token'])) {
         $view = 'intake';
         openScannedRequest($pdo, $staffId, $role, field($_GET, 'token'));
@@ -139,6 +160,9 @@ try {
     if ($id) {
         $active = repairStaffRequest($pdo, $staffId, $role, $id);
         if (!$active) serviceFail('Өтінім табылмады немесе оған кіруге рұқсат жоқ.', 404);
+        if ($active['delivery_method'] === 'courier' && ($role === 'admin' || (int)$active['master_id'] === $staffId)) {
+            $courier = courierStaffState($pdo, $staffId, $role, $id);
+        }
     } elseif ($view === 'schedule') {
         $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $day);
         if (!$parsed || $parsed->format('Y-m-d') !== $day) serviceFail('Күнді дұрыс таңдаңыз.');
@@ -161,26 +185,37 @@ try {
     http_response_code(500);
     $error = 'Сервис деректерін ашу мүмкін болмады. Бетті жаңартып көріңіз.';
 }
+if ($trackingRequest) {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error'=>$error], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+$home = $role === 'admin' ? 'admin2.php' : 'master2.php';
+$roleLabel = $role === 'admin' ? 'Әкімші кабинеті' : 'Шебер кабинеті';
+$navItems = [];
+foreach ($tabs as $key=>$title) $navItems[] = [$key, $title, serviceLink(['view'=>$key]), $key];
 ?>
 <!doctype html><html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?=e($active ? ticketNumber($id) : $tabs[$view])?> · RepairPro</title><link rel="stylesheet" href="staff_assets/service.css">
+<title><?=e($active ? ticketNumber($id) : $tabs[$view])?> · RepairPro</title><link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/admin.css"><link rel="stylesheet" href="staff_assets/service.css"><script defer src="desktop_assets/staff-nav.js"></script>
+<?php if ($courier !== null && in_array($courier['courier_status'], ['assigned','picked_up'], true)): require __DIR__.'/desktop_assets/map_include.php'; endif ?>
 <?php if ($view === 'intake' && !$active): ?><script defer src="staff_assets/jsqr/jsQR-1.4.0.js"></script><script defer src="staff_assets/scanner.js"></script><?php endif ?>
-</head><body>
-<header class="top"><div class="bar"><div><strong class="brand">RepairPro</strong><span><?=$role === 'admin' ? 'Әкімші кабинеті' : 'Шебер кабинеті'?></span></div>
-<a href="<?=$role === 'admin' ? 'admin2.php' : 'master2.php'?>">Кабинетке оралу</a></div></header>
-<main><h1>Сервис орталығы</h1><nav class="nav" aria-label="Сервис бөлімдері">
-<?php foreach ($tabs as $key => $title): ?><a href="<?=e(serviceLink(['view'=>$key]))?>" <?= $view === $key ? 'class="active" aria-current="page"' : '' ?>><?=e($title)?></a><?php endforeach ?></nav>
+</head><body class="staff-app"><div class="staff-layout">
+<?php rpStaffSidebar(['Сервис орталығы'=>$navItems], $view, $home, $roleLabel, $home, 'Кабинетке оралу'); ?>
+<main class="staff-main service-main"><div class="staff-crumb"><span><a href="<?=e($home)?>">RepairPro</a> <i>/</i> Сервис орталығы</span></div>
+<header class="staff-title"><h1><?=e($active ? ticketNumber($id) : $tabs[$view])?></h1>
+<?php if ($active): ?><a class="text-link" href="<?=e(serviceLink(['view'=>$view]))?>"><?=rpStaffIcon('back')?> <?=e($tabs[$view])?></a><?php endif ?></header>
     <?php if ($notice): ?><p class="notice" role="status"><?=e($notice)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=e($error)?></p>
 <?php if ($id): ?><a href="<?=e(ticketLink($id))?>">Өтінімді қайта ашу</a><?php endif ?>
 <?php endif ?>
 <?php if ($active): $r = $active; $id = (int)$r['id']; ?>
-  <section class="box"><div class="row split"><div><p class="ref"><?=e(ticketNumber($id))?></p><h2><?=e($r['device'])?></h2></div><span class="pill"><?=e($r['status'])?></span></div>
+  <section class="box ticket-summary"><div class="row split"><h2><?=e($r['device'])?></h2><span class="pill"><?=e($r['status'])?></span></div>
   <dl><?php fact('Клиент', $r['client_name']); fact('Ақау сипаттамасы', $r['problem']);
       fact('Қабылдау уақыты', trim(substr((string)($r['bring_date'] ?? ''),0,10).' '.($r['slot_time'] ?? '')));
       fact('Жеткізу әдісі', $r['delivery_method'] === 'courier' ? 'Курьер' : 'Клиент әкеледі');
       fact('Құрылғы қабылданған уақыт', $r['received_at'] ?? null); ?></dl>
   <?php if (!empty($r['warranty_parent_id'])): ?><p class="linkrow">Кепілдік бойынша қайталау · <a href="<?=e(ticketLink((int)$r['warranty_parent_id']))?>">Бастапқы <?=e(ticketNumber((int)$r['warranty_parent_id']))?></a></p><?php endif ?>
+  <?php if (!empty($r['received_at'])): ?><p class="linkrow"><a class="document-link" href="service_document.php?id=<?=$id?>&amp;type=intake"><?=rpStaffIcon('print')?> Қабылдау актісі / PDF</a></p><?php endif ?>
   </section>
   <div class="grid"><section class="box"><h2>Диагностика сауалнамасы</h2>
   <?php $answers = array_filter($r['questionnaire'] ?? [], static fn($v) => is_string($v) && trim($v) !== '');
@@ -190,10 +225,11 @@ try {
   <p class="linkrow"><a href="<?=e($r['image_path'])?>" target="_blank" rel="noopener">Құрылғы суретін ашу</a></p><?php endif ?></section>
   <?php if ($r['delivery_method'] === 'courier'): $courierState = $r['courier_status'] ?? 'requested'; ?>
     <section class="box"><h2>Курьер тапсырмасы</h2><dl><?php fact('Күйі', $courierStates[$courierState] ?? $courierState); fact('Мекенжай',$r['courier_address']); fact('Байланыс телефоны',$r['courier_phone']); fact('Нұсқау',$r['courier_note']); ?></dl>
-    <?php if (!empty($r['can_update_courier']) && isset($nextStates[$courierState])): $next = $nextStates[$courierState]; ?>
+    <?php if (!empty($r['can_update_courier']) && isset($nextStates[$courierState]) && ($courier !== null || ($courierState==='requested' && empty($r['master_id'])))): $next = $nextStates[$courierState]; ?>
       <form class="gap" method="post" action="<?=e(serviceLink(['view'=>'courier']))?>"><?php hiddenFields($csrf,'courier',$id); ?><input type="hidden" name="next" value="<?=e($next)?>"><button><?=e($courierActions[$next])?></button></form>
     <?php endif ?></section>
   <?php endif ?></div>
+  <?php if ($courier !== null): require __DIR__.'/staff_assets/courier_panel.php'; endif ?>
   <?php if ($view === 'intake' && scanned($id, $staffId, $role)): ?>
     <section class="box"><h2>Құрылғыны қабылдау</h2>
     <?php if ($r['can_receive']): ?><form method="post" action="<?=e(serviceLink(['view'=>'intake']))?>"><?php hiddenFields($csrf,'receive',$id); ?><p class="hint">Клиент пен құрылғы сәйкес келсе, сервиске қабылдауды растаңыз.</p><button class="gap">Қабылдауды растау</button></form>
@@ -202,7 +238,7 @@ try {
   <?php elseif ($r['can_receive']): ?><p class="linkrow"><a href="<?=e(serviceLink(['view'=>'intake']))?>">Қабылдау үшін QR-кодты оқу</a></p><?php endif ?>
   <?php if ($r['is_finished'] || !empty($r['warranty_until']) || !empty($r['warranty_claim_id'])): ?>
   <section class="box"><h2>Жөндеу кепілдігі</h2>
-    <?php if (!empty($r['warranty_until'])): ?><dl><?php fact('Кепілдік мерзімінің соңы',$r['warranty_until']); fact('Ауыстырылған бөлшек',$r['warranty_part'] ?? null); fact('Кепілдік шарттары',$r['warranty_terms']); ?></dl><?php endif ?>
+    <?php if (!empty($r['warranty_until'])): ?><dl><?php fact('Кепілдік мерзімінің соңы',$r['warranty_until']); fact('Ауыстырылған бөлшек',$r['warranty_part'] ?? null); fact('Кепілдік шарттары',$r['warranty_terms']); ?></dl><p class="linkrow"><a class="document-link" href="service_document.php?id=<?=$id?>&amp;type=warranty"><?=rpStaffIcon('print')?> Кепілдік талоны / PDF</a></p><?php endif ?>
     <?php if (!empty($r['warranty_claim_id'])): ?><p class="linkrow"><a href="<?=e(ticketLink((int)$r['warranty_claim_id']))?>">Кепілдік өтінімін ашу · <?=e(ticketNumber((int)$r['warranty_claim_id']))?></a></p>
       <?php if (($r['warranty_claim_count'] ?? 0) > 1): ?><p class="linkrow"><a href="<?=e(serviceLink(['view'=>'warranty','parent'=>$id]))?>">Осы жөндеуге қатысты барлық өтінімдер (<?=(int)$r['warranty_claim_count']?>)</a></p><?php endif ?>
     <?php elseif ($r['is_finished'] && empty($r['warranty_until']) && ($role === 'admin' || (int)$r['master_id'] === $staffId)): ?>
@@ -220,11 +256,11 @@ try {
       <label class="grow" for="ticket-code">Қолмен енгізу үшін толық код<input id="ticket-code" name="code" required maxlength="1024" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="RP1:…"></label><button>Өтінімді табу</button></form>
   </section>
 <?php elseif ($view === 'schedule'): ?>
-  <section class="box"><div class="row split"><h2>Қабылдау кестесі</h2><form method="get" class="row"><input type="hidden" name="view" value="schedule"><label>Күн<input type="date" name="day" value="<?=e($day)?>" required></label><button>Көрсету</button></form></div>
+  <section class="box"><div class="row split"><h2>Күннің жазбалары</h2><form method="get" class="row"><input type="hidden" name="view" value="schedule"><label>Күн<input type="date" name="day" value="<?=e($day)?>" required></label><button>Көрсету</button></form></div>
     <?php if (!$error): listTable($rows, $view, $courierStates); endif ?>
-    <?php if (!$error && $day >= $today): ?><p class="hint gap"><strong>Бос уақыттар</strong> · <?=e($free ? implode(' · ', $free) : 'Бос уақыт жоқ')?></p><?php endif ?>
+    <?php if (!$error && $day >= $today): ?><div class="slot-box"><h3>Бос уақыттар</h3><p class="hint slots"><?php if (!$free): ?>Бос уақыт жоқ<?php else: foreach($free as $hour): ?><span><?=e($hour)?></span><?php endforeach; endif ?></p></div><?php endif ?>
   </section>
 <?php elseif (!$error): ?>
-  <section class="box"><h2><?=e($tabs[$view])?></h2><?php listTable($rows, $view, $courierStates); ?></section>
+  <section class="box"><div class="row split"><h2><?=$view==='warranty' ? 'Кепілдік және қайта жүгіну' : ($view==='courier' ? 'Жеткізу тапсырмалары' : 'Қолжетімді өтінімдер')?></h2><span class="record-count"><?=count($rows)?> өтінім</span></div><?php listTable($rows, $view, $courierStates); ?></section>
 <?php endif ?>
-</main></body></html>
+</main></div></body></html>
