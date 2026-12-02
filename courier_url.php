@@ -1,10 +1,10 @@
 <?php
 declare(strict_types=1);
 
-/** Build a driver invitation for a workstation or an ordinary HTTPS deployment. */
-function repairCourierUrl(string $token): string
+/** Public courier entry point, using the configured Wi-Fi HTTPS gateway when available. */
+function repairCourierEntryUrl(): string
 {
-    $relative = 'courier_track.php?t=' . rawurlencode($token);
+    $relative = 'courier_track.php';
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
         return $relative;
     }
@@ -20,4 +20,9 @@ function repairCourierUrl(string $token): string
         return $relative;
     }
     return $origin . '/RepairPro/' . $relative;
+}
+
+function repairCourierUrl(string $token): string
+{
+    return repairCourierEntryUrl() . '?t=' . rawurlencode($token);
 }

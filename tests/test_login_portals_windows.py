@@ -25,7 +25,7 @@ def run(args):
                     page = ctx.new_page()
                     page.goto(url)
                     nav = page.get_by_role('navigation', name='Кіру бөлімдері')
-                    assert nav.get_by_role('link').all_text_contents() == ['Клиент', 'Шебер']
+                    assert nav.get_by_role('link').all_text_contents() == ['Клиент', 'Шебер', 'Курьер']
                     assert nav.locator('[aria-current=page]').count() == 0
                     nav.get_by_role('link', name=label, exact=True).click()
                     expect(page).to_have_url(url + '?portal=' + portal)
@@ -36,6 +36,16 @@ def run(args):
                     page.locator('button[type=submit]').click()
                     expect(page).to_have_url(host + '/' + portal + '2.php')
             print('PASS client and approved master enter their own cabinets through both public links, without JavaScript')
+
+            with browser.new_context(java_script_enabled=False) as ctx:
+                page = ctx.new_page()
+                page.goto(url)
+                page.get_by_role('navigation', name='Кіру бөлімдері').get_by_role('link', name='Курьер').click()
+                expect(page).to_have_url(host + '/courier_track.php')
+                expect(page.get_by_role('heading', level=1)).to_have_text('Курьер кабинеті')
+                expect(page.locator('form [name=invite]')).to_be_visible()
+                assert page.locator('[name=password], [name=role], a[href*=register]').count() == 0
+            print('PASS courier opens the invitation-based public cabinet without an account or JavaScript')
 
             for portal, account in [('client', 'master'), ('master', 'client'), ('master', 'unapproved'),
                                     ('client', 'owner'), ('master', 'owner')]:

@@ -163,6 +163,35 @@ function courierPortalState(PDO $pdo,string $token): ?array
         'sharing'=>$state['sharing'],'events'=>$state['events']];
 }
 
+// Bind an admitted browser to this issuance, so closing the job can erase its live token.
+function courierPortalGrant(PDO $pdo, string $token): ?array
+{
+    return repairTransaction($pdo, function () use ($pdo, $token) {
+        $row = courierPortalRow($pdo, $token, true);
+        if (!$row) return null;
+        $id = (int)$row['request_id'];
+        $generation = repairStatement($pdo, "SELECT COALESCE(MAX(id),0) FROM repair_courier_events
+            WHERE request_id=? AND event_key IN ('invite_issued','invite_revoked','cancelled')", [$id])->fetchColumn();
+        return ['request_id'=>$id, 'generation'=>(int)$generation, 'until'=>$row['invite_until']];
+    });
+}
+
+// The grant is server-side session state. Never accept its fields from a browser request.
+function courierCompletedReceipt(PDO $pdo, array $grant): ?array
+{
+    $row = repairStatement($pdo, "SELECT d.request_id,
+            MAX(CASE WHEN e.event_key='picked_up' THEN e.event_at END) AS picked_up_at,
+            MAX(CASE WHEN e.event_key='delivered' THEN e.event_at END) AS delivered_at
+        FROM repair_service_details d JOIN repair_courier_events e ON e.request_id=d.request_id
+        WHERE d.request_id=? AND d.delivery_method='courier' AND d.courier_status='delivered'
+            AND CURRENT_TIMESTAMP < ?
+        GROUP BY d.request_id
+        HAVING COALESCE(MAX(CASE WHEN e.event_key IN ('invite_issued','invite_revoked','cancelled') THEN e.id END),0)=?
+            AND delivered_at IS NOT NULL",
+        [$grant['request_id'], $grant['until'], $grant['generation']])->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
 function courierRequirePortal(PDO $pdo,string $token): array
 {
     $row=courierPortalRow($pdo,$token,true);

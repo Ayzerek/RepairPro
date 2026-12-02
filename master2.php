@@ -118,7 +118,7 @@ $inventory_items = $inventory_stmt->fetchAll();
 
 <header class="cab-header"><div class="cab-wrap cab-top">
         <a class="cab-brand" href="master2.php"><span class="rp-symbol" aria-hidden="true"></span>RepairPro</a>
-        <nav class="cab-navigation" aria-label="Кабинет бөлімдері"><a href="master2.php" aria-current="page">Шолу</a><a href="staff_service.php">Сервис орталығы</a></nav>
+        <nav class="cab-navigation" aria-label="Кабинет бөлімдері"><a href="master2.php" aria-current="page">Шолу</a><a href="staff_service.php">Сервис орталығы</a><a href="master_documents.php">Құжаттар</a></nav>
         <div class="cab-account"><span class="cab-user"><i class="fa-solid fa-circle-user" aria-hidden="true"></i><?=htmlspecialchars($_SESSION['full_name'] ?? '', ENT_QUOTES, 'UTF-8')?></span>
         <a href="logout2.php" class="cab-exit"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i><span>Шығу</span></a></div>
     </div></header>
@@ -229,7 +229,8 @@ $inventory_items = $inventory_stmt->fetchAll();
                                             <?php endif; ?>
 
                                             <div class="d-flex justify-content-between align-items-center mt-2">
-                                                <a href="act2.php?id=<?=(int)$req['id']?>" target="_blank" rel="noopener" class="btn btn-sm btn-outline-dark"><i class="fa-solid fa-file-invoice me-1"></i>Акт</a>
+                                                <a href="master_documents.php?id=<?=(int)$req['id']?>" class="btn btn-sm btn-outline-dark"><i class="fa-solid fa-file-invoice me-1"></i>Жұмыс парағы</a>
+                                                <?php if (in_array($req['status'], ['Дайын','Клиентке берілді'], true)): ?><a href="act2.php?type=completion&amp;id=<?=(int)$req['id']?>" class="btn btn-sm btn-outline-dark">Алу актісі</a><?php endif; ?>
                                                 <?php if ($hasMessages): ?><a href="master2.php?chat=<?=$req['id']?>" class="btn btn-sm btn-primary"><i class="fa-solid fa-comments me-1"></i>Чат</a><?php endif; ?>
                                                 <?php if (!in_array($req['status'], ['Дайын','Клиентке берілді'], true)): ?>
                                                     <a href="master2.php?finish_req=<?=$req['id']?>" class="btn btn-sm btn-success fw-bold"><i class="fa-solid fa-check me-1"></i>Дайын ету</a>

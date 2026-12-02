@@ -13,3 +13,35 @@ button:disabled { opacity: .65; cursor: wait; }
 label, input { display: block; } input { padding: .65rem; margin: 6px 0 12px; max-width: 100%; border: 1px solid #a3b6a7; border-radius: 6px; }
 .error { color: #82331f; border-left: 3px solid; padding: 10px; }
 #geo-status { font-size: 14px; margin-bottom: 0; }
+header, .doc-tools, .doc-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.desk-back { color: #fff; font-size: 14px; font-weight: 600; text-underline-offset: 3px; }
+.job-list { list-style: none; margin: 0; padding: 0; }
+.job-list li + li { border-top: 1px solid var(--rp-line); }
+.job-list a { display: grid; gap: 3px; padding: 12px 2px; width: fit-content; text-decoration: none; color: var(--rp-ink); }
+.job-list a:hover strong, .job-list a:focus-visible strong { text-decoration: underline; }
+.job-list time { font-size: .9rem; color: var(--rp-muted); }
+#courier-invite { width: 100%; }
+.doc-link { display: inline-flex; padding-block: 8px; font-weight: 650; text-underline-offset: 4px; }
+#handoff-step .doc-link { margin-top: 12px; }
+.doc-tools { flex-wrap: wrap; padding-bottom: 16px; }
+.courier-document { border: 1px solid var(--rp-line); background: #fff; padding: clamp(18px,5vw,42px); border-radius: 14px; overflow-wrap: anywhere; }
+.courier-document h1 { font-size: clamp(28px,5vw,42px); }
+.doc-head { padding-bottom: 18px; border-bottom: 2px solid var(--rp-pine); }
+.doc-head b { font-variant-numeric: tabular-nums; }
+.doc-device { margin: 0 0 20px; font-size: 1.12rem; font-weight: 650; }
+.courier-document.watermarked { position: relative; isolation: isolate; }
+.courier-document .paper-mark { position: absolute; z-index: -1; left: 50%; top: 63%; transform: translate(-50%,-50%) rotate(-15deg); color: #e8ece9; font: 650 clamp(40px,8vw,76px)/1 "Segoe UI",Arial,sans-serif; letter-spacing: -.055em; white-space: nowrap; pointer-events: none; user-select: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.transfer-log dd { border-bottom: 1px solid var(--rp-line); padding-bottom: 12px; font-variant-numeric: tabular-nums; }
+@page { size: A4 portrait; margin: 18mm; }
+@media print {
+  body { color: #111; background: #fff; font: 11pt/1.5 "Segoe UI",Arial,sans-serif; }
+  header, .doc-tools, button, .desk-back { display: none; }
+  main { width: auto; margin: 0; }
+  .courier-document { margin: 0; border: 0; padding: 0; border-radius: 0; }
+  .courier-document h1 { margin: 16pt 0; font-size: 23pt; break-after: avoid; }
+  .courier-document .paper-mark { position: fixed; top: 59%; font-size: 67pt; }
+  .courier-document a { color: inherit; text-decoration: none; }
+  .courier-document dt { break-after: avoid; }
+  .courier-document dd { break-inside: avoid; }
+  .doc-head { border-color: #222; }
+}

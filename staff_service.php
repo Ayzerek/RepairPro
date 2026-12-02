@@ -201,6 +201,7 @@ $home = $role === 'admin' ? 'admin2.php' : 'master2.php';
 $roleLabel = $role === 'admin' ? 'Әкімші кабинеті' : 'Шебер кабинеті';
 $navItems = [];
 foreach ($tabs as $key=>$title) $navItems[] = [$key, $title, serviceLink(['view'=>$key]), $key];
+if ($role === 'master') $navItems[] = ['documents','Құжаттар','master_documents.php','reports'];
 ?>
 <!doctype html><html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?=e($active ? ticketNumber($id) : $tabs[$view])?> · RepairPro</title><link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/admin.css"><link rel="stylesheet" href="staff_assets/service.css?v=2"><script defer src="desktop_assets/staff-nav.js"></script><script defer src="desktop_assets/session-history.js"></script>

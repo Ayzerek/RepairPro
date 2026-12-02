@@ -4,12 +4,17 @@ $title = $authRegister ? 'Аккаунт ашу' : 'Жүйеге кіру';
 $masterPortal = !$authRegister && ($portal ?? null) === 'master';
 $escape = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $old = static fn($name) => is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
-if (!$authRegister) { require_once __DIR__.'/desktop_assets/carousel.php'; }
+if (!$authRegister) {
+    require_once __DIR__.'/desktop_assets/carousel.php';
+    require_once __DIR__.'/courier_url.php';
+    $courierEntry = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)
+        ? 'courier_track.php' : repairCourierEntryUrl();
+}
 ?>
 <!doctype html>
 <html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= $title ?> · RepairPro</title>
-<link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/auth.css?v=2">
+<link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/auth.css?v=3">
 <?php if (!$authRegister): ?><link rel="stylesheet" href="desktop_assets/carousel.css?v=2"><script defer src="desktop_assets/carousel.js?v=2"></script><?php endif; ?>
 <script defer src="desktop_assets/auth.js"></script></head>
 <body><main class="auth-shell <?= $authRegister ? 'register' : '' ?>">
@@ -30,6 +35,7 @@ if (!$authRegister) { require_once __DIR__.'/desktop_assets/carousel.php'; }
     <nav class="auth-portals" aria-label="Кіру бөлімдері">
       <a href="login2.php?portal=client"<?= ($portal ?? null) === 'client' ? ' aria-current="page"' : '' ?>>Клиент</a>
       <a href="login2.php?portal=master"<?= $masterPortal ? ' aria-current="page"' : '' ?>>Шебер</a>
+      <a href="<?= $escape($courierEntry) ?>">Курьер</a>
     </nav>
     <p class="auth-portal-help" id="portal-help"><?=
       match ($portal ?? null) {

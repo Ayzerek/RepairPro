@@ -139,7 +139,7 @@ RewriteCond %{QUERY_STRING} ^t=([0-9a-f]{64})$
 RewriteRule ^/RepairPro/courier_track\.php$ - [E=RP_COURIER_TOKEN:%1]
 RewriteCond %{ENV:RP_COURIER_TOKEN} !^$
 RewriteRule ^/RepairPro/courier_track\.php$ "$backendRoute" [P,QSD,L]
-RewriteCond %{QUERY_STRING} ^(?:j=[0-9a-f]{20})?$
+RewriteCond %{QUERY_STRING} ^(?:j=[0-9a-f]{20}(?:&doc=(?:route|handoff))?)?$
 RewriteRule ^/RepairPro/courier_track\.php$ "$backendRoute" [P,L]
 RewriteCond %{QUERY_STRING} ^$
 RewriteRule "^(/RepairPro/desktop_assets/(?:theme\.css|courier\.css|courier\.js))$" "$staticRoute" [P,L]

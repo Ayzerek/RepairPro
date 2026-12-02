@@ -1,3 +1,8 @@
+const printDocument = document.getElementById('print-document');
+if (printDocument) {
+  printDocument.hidden = false;
+  printDocument.addEventListener('click', () => window.print());
+}
 const card = document.getElementById('sharing');
 if (card) {
   const start = document.getElementById('geo-start');
