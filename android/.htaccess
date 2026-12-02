@@ -1,0 +1,12 @@
+Options -Indexes
+DirectoryIndex index.html
+AddType application/vnd.android.package-archive .apk
+<Files "RepairPro-Android.apk">
+  Header set Content-Disposition "attachment; filename=\"RepairPro-Android.apk\""
+  Header set X-Content-Type-Options "nosniff"
+</Files>
+
+# A deployed copy beside this page takes precedence over the source checkout's binary.
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^RepairPro-Android\.apk$ ../mobile/download/RepairPro-Android.apk [L]

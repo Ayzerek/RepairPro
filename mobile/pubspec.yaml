@@ -1,7 +1,7 @@
 name: repairpro_mobile
 description: RepairPro жөндеу орталығының клиенттік мобильді қосымшасы.
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:

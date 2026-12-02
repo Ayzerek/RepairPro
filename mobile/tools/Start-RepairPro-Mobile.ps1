@@ -4,10 +4,12 @@ param(
     [string]$XamppRoot = 'C:\xamppWindows',
     [ValidateRange(1024,65535)][int]$Port = 8443,
     [string]$AndroidConfigPath,
+    [switch]$FullSite,
     [switch]$Restart
 )
 $ErrorActionPreference = 'Stop'
 $state = Join-Path $env:LOCALAPPDATA 'RepairPro\mobile-api'
+if ($FullSite -and !$PSBoundParameters.ContainsKey('Port')) { $Port = 8445 }
 $apache = Join-Path $XamppRoot 'apache'
 $httpd = Join-Path $apache 'bin\httpd.exe'
 $openssl = Join-Path $apache 'bin\openssl.exe'
@@ -63,7 +65,10 @@ $caKey = Join-Path $state 'ca.key'
 $cert = Join-Path $state 'server.pem'
 $key = Join-Path $state 'server.key'
 $der = Join-Path $state 'ca.der'
-$config = Join-Path $state 'mobile-gateway.conf'
+$configName = if ($FullSite) { 'phone-site.conf' } else { 'mobile-gateway.conf' }
+$pidFile = if ($FullSite) { 'phone-site.pid' } else { 'httpd.pid' }
+$logFile = if ($FullSite) { 'phone-site-error.log' } else { 'gateway-error.log' }
+$config = Join-Path $state $configName
 $env:OPENSSL_CONF = Join-Path $apache 'conf\openssl.cnf'
 if ((Test-Path -LiteralPath $ca) -ne (Test-Path -LiteralPath $caKey)) {
     throw 'Incomplete local CA. Restore the original pair before starting.'
@@ -102,22 +107,33 @@ authorityKeyIdentifier=keyid,issuer
 }
 Run-OpenSSL @('verify','-CAfile',$ca,'-verify_ip',$LanIp,$cert)
 Run-OpenSSL @('x509','-in',$ca,'-outform','DER','-out',$der)
+$route = '/RepairPro/mobile_api\.php'
 $url = "https://${LanIp}:$Port/RepairPro/mobile_api.php"
-$defines = [ordered]@{
-    REPAIRPRO_API = $url
-    REPAIRPRO_CA_DER = [Convert]::ToBase64String([IO.File]::ReadAllBytes($der))
-} | ConvertTo-Json
-Write-Utf8 (Join-Path $state 'android-config.json') $defines
-if ($AndroidConfigPath) { Write-Utf8 ([IO.Path]::GetFullPath($AndroidConfigPath)) $defines }
+if ($FullSite) {
+    $url = "https://${LanIp}:$Port/RepairPro/login2.php"
+    $pages = '(?:login2|register|logout2|client2|client_service|master2|admin2|staff_service|act2|service_document|admin_report|master_documents|stats_data|courier_track)\.php'
+    $assets = '(?:desktop_assets|staff_assets|service_assets)/(?:[\w-]+/)*[\w.-]+\.(?:css|js|svg|woff2|png|gif|jpe?g|webp)'
+    $route = "/RepairPro/(?:$pages|$assets|docs/RepairPro-guide\.docx|uploads/[^/]+\.(?:jpe?g|png|gif|webp))"
+} else {
+    $defines = [ordered]@{
+        REPAIRPRO_API = $url
+        REPAIRPRO_SITE = "https://${LanIp}:8445/RepairPro/login2.php"
+        REPAIRPRO_CA_DER = [Convert]::ToBase64String([IO.File]::ReadAllBytes($der))
+    } | ConvertTo-Json
+    Write-Utf8 (Join-Path $state 'android-config.json') $defines
+    if ($AndroidConfigPath) { Write-Utf8 ([IO.Path]::GetFullPath($AndroidConfigPath)) $defines }
+}
 
+$cookiePattern = '(?i)^(?!.*;\s*Secure(?:;|$))(.*)$'
 $cookieReplacement = '$1; Secure'
 $upstream = 'http://127.0.0.1:8080$1'
+$siteHeader = if ($FullSite) { 'RequestHeader set X-RepairPro-Site "1"' } else { 'RequestHeader unset X-RepairPro-Site' }
 $confText = @"
 ServerRoot "$(Apache-Path $apache)"
 ServerName ${LanIp}:$Port
 Listen ${LanIp}:$Port https
-PidFile "$(Apache-Path $state)/httpd.pid"
-ErrorLog "$(Apache-Path $state)/gateway-error.log"
+PidFile "$(Apache-Path $state)/$pidFile"
+ErrorLog "$(Apache-Path $state)/$logFile"
 LoadModule authz_core_module modules/mod_authz_core.so
 LoadModule authz_host_module modules/mod_authz_host.so
 LoadModule ssl_module modules/mod_ssl.so
@@ -138,14 +154,22 @@ SSLCertificateFile "$(Apache-Path $cert)"
 SSLCertificateKeyFile "$(Apache-Path $key)"
 ProxyRequests Off
 ProxyTimeout 20
-ProxyPassMatch "^(/RepairPro/mobile_api\.php)$" "$upstream"
+ProxyPassMatch "^($route)$" "$upstream"
+ProxyPassReverse /RepairPro/ http://127.0.0.1:8080/RepairPro/
 <Location "/">
   Require all denied
 </Location>
-<LocationMatch "^/RepairPro/mobile_api\.php$">
-  Require ip $subnet
-  Header edit Set-Cookie "^(.*)$" "$cookieReplacement"
-  Header always edit Set-Cookie "^(.*)$" "$cookieReplacement"
+<LocationMatch "^$route$">
+  <RequireAll>
+    Require ip $subnet
+    Require method GET POST
+  </RequireAll>
+  RequestHeader unset X-RepairPro-Courier-Token
+  RequestHeader set X-Forwarded-Proto "https"
+  $siteHeader
+  Header always set Referrer-Policy "no-referrer"
+  Header edit Set-Cookie "$cookiePattern" "$cookieReplacement"
+  Header always edit Set-Cookie "$cookiePattern" "$cookieReplacement"
 </LocationMatch>
 "@
 $configChanged = !(Test-Path -LiteralPath $config) -or ([IO.File]::ReadAllText($config) -ne $confText)
@@ -172,7 +196,7 @@ if (!$own.Count) {
     }
     $worker = Start-Process -FilePath $httpd -ArgumentList @('-f', ('"' + $config + '"')) -WorkingDirectory $state -WindowStyle Hidden -PassThru
     for ($i=0; $i -lt 30; $i++) {
-        if ($worker.HasExited) { throw "Dedicated Apache exited. See $state\gateway-error.log" }
+        if ($worker.HasExited) { throw "Dedicated Apache exited. See $state\$logFile" }
         if (Get-NetTCPConnection -State Listen -LocalAddress $LanIp -LocalPort $Port -ErrorAction SilentlyContinue) { break }
         Start-Sleep -Milliseconds 200
     }

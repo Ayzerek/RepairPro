@@ -1,0 +1,28 @@
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--rp-ink); background: var(--rp-paper); font: 1rem/1.5 "Segoe UI", Arial, sans-serif; }
+.install { width: min(1120px, calc(100% - 40px)); margin: clamp(20px, 6vw, 80px) auto; display: grid; grid-template-columns: .84fr 1.16fr; overflow: hidden; border: 1px solid var(--rp-line); border-radius: 22px; background: #fffef9; }
+.cover { position: relative; isolation: isolate; min-height: 100%; padding: clamp(24px, 4vw, 48px); color: #fff; background: var(--rp-pine); }
+.cover img, .cover::after { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; }
+.cover img { object-fit: cover; object-position: 52% center; }
+.cover::after { content: ""; background: linear-gradient(145deg, #0a221dc7 0%, #0a221d0a 62%); }
+.cover .rp-wordmark { font-size: clamp(25px, 3vw, 37px); }
+.content { min-width: 0; padding: clamp(26px, 4.4vw, 58px); }
+h1, h2 { color: var(--rp-pine); }
+h1 { margin: 0; max-width: 12em; font-size: clamp(32px, 4.2vw, 57px); font-weight: 660; line-height: 1.05; letter-spacing: -.05em; }
+.intro { margin: 17px 0 22px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.actions a { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; padding: 9px 17px; border-radius: 9px; font-weight: 650; text-decoration: none; }
+.download { gap: 17px; background: var(--rp-pine); color: white; }
+.download span { color: var(--rp-accent); font-size: 21px; line-height: 1; }
+.download:hover { background: var(--rp-teal); }
+h2 { padding-top: 20px; border-top: 1px solid var(--rp-line); margin: 28px 0 10px; font-size: 19px; }
+ol { margin: 0; padding-left: 1.4rem; }
+li { padding-left: .25rem; margin-bottom: .5rem; }
+li::marker { color: var(--rp-teal); font-weight: 650; }
+@media (max-width: 700px) {
+  .install { display: block; width: min(540px,calc(100% - 24px)); margin: 12px auto; border-radius: 16px; }
+  .cover { height: clamp(96px, 25vw, 145px); min-height: 0; padding: 20px; }
+  .cover img { object-position: 50% 54%; }
+  .content { padding: 24px 20px; }
+}
+@media (max-width: 350px) { .actions a { padding-inline: 12px; } }

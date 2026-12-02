@@ -1,0 +1,5 @@
+<Files "RepairPro-Android.apk">
+  ForceType application/vnd.android.package-archive
+  Header set Content-Disposition "attachment; filename=\"RepairPro-Android.apk\""
+  Header set X-Content-Type-Options "nosniff"
+</Files>

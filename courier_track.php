@@ -166,7 +166,7 @@ $jobUrl = 'courier_track.php?j=' . rawurlencode($job);
 <title><?= driverEsc($title) ?> · RepairPro</title><link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/courier.css"><script defer src="desktop_assets/courier.js"></script></head>
 <body><header><div class="rp-wordmark"><span class="rp-symbol" aria-hidden="true"></span>RepairPro</div>
 <?php if (!$hub): ?><a class="desk-back" href="courier_track.php">Курьер кабинеті</a>
-<?php elseif (!($fromProxy && ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')): ?><a class="desk-back" href="login2.php">Кіру беті</a><?php endif; ?></header>
+<?php elseif (!$fromProxy || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') !== 'https' || ($_SERVER['HTTP_X_REPAIRPRO_SITE'] ?? '') === '1'): ?><a class="desk-back" href="login2.php">Кіру беті</a><?php endif; ?></header>
 <main>
 <?php if ($doc !== '' && !$error): ?>
 <nav class="doc-tools" aria-label="Құжат әрекеттері"><a href="<?= driverEsc($jobUrl) ?>">← Тапсырмаға оралу</a><button id="print-document" type="button" hidden>Басып шығару / PDF</button></nav>
