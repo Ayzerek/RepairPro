@@ -9,7 +9,7 @@ if (!$authRegister) { require_once __DIR__.'/desktop_assets/carousel.php'; }
 <html lang="kk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= $title ?> · RepairPro</title>
 <link rel="stylesheet" href="desktop_assets/theme.css"><link rel="stylesheet" href="desktop_assets/auth.css">
-<?php if (!$authRegister): ?><link rel="stylesheet" href="desktop_assets/carousel.css"><script defer src="desktop_assets/carousel.js"></script><?php endif; ?>
+<?php if (!$authRegister): ?><link rel="stylesheet" href="desktop_assets/carousel.css?v=2"><script defer src="desktop_assets/carousel.js?v=2"></script><?php endif; ?>
 <script defer src="desktop_assets/auth.js"></script></head>
 <body><main class="auth-shell <?= $authRegister ? 'register' : '' ?>">
   <?php if (!$authRegister): rpServiceCarousel(true); else: ?>

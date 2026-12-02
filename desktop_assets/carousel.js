@@ -6,11 +6,49 @@ for (const carousel of document.querySelectorAll('[data-rp-carousel]')) {
   const dots = [...carousel.querySelectorAll('[data-slide]')];
   const controls = carousel.querySelector('.rp-carousel-controls');
   const announcement = carousel.querySelector('[role="status"]');
+  const rotation = controls.querySelector('[data-rotation]');
+  const rotationLabel = rotation.querySelector('[data-rotation-label]');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const intervalMs = 6000;
+  let rotationChoice = null;
+  let rotationTimer;
+  let suspended = false;
+  let hovered = window.matchMedia('(hover: hover)').matches && carousel.matches(':hover');
+  let overRotation = hovered && rotation.matches(':hover');
+  let playFromControl = false;
+  let autoScroll = false;
   let index = 0;
   let scrollTimer;
   let touch;
   let suppressClickUntil = 0;
+
+  function enabled() {
+    return rotationChoice ?? !reducedMotion.matches;
+  }
+
+  function canRotate() {
+    const focused = document.activeElement;
+    const reading = carousel.contains(focused) && !(playFromControl && focused === rotation);
+    const pointing = hovered && !(playFromControl && overRotation);
+    return enabled() && !suspended && !document.hidden && !touch && !reading && !pointing;
+  }
+
+  function scheduleRotation() {
+    clearTimeout(rotationTimer);
+    if (!canRotate()) return;
+    rotationTimer = setTimeout(() => {
+      if (canRotate()) go(index + 1, true, true);
+      scheduleRotation();
+    }, intervalMs);
+  }
+
+  function updateRotation() {
+    const on = enabled();
+    rotation.toggleAttribute('data-paused', !on);
+    rotationLabel.textContent = on ? 'Кідірту' : 'Ойнату';
+    rotation.setAttribute('aria-label', on ? 'Автоматты ауысуды кідірту' : 'Автоматты ауысуды қосу');
+    scheduleRotation();
+  }
 
   function select(next, announce) {
     index = next;
@@ -32,28 +70,38 @@ for (const carousel of document.querySelectorAll('[data-rp-carousel]')) {
     return Math.max(0, Math.min(centre, track.scrollWidth - track.clientWidth));
   }
 
-  function go(next, animate = true) {
+  function go(next, animate = true, automatic = false) {
     const destination = (next + slides.length) % slides.length;
     const focusedCard = document.activeElement.closest('.rp-slide');
     const changed = destination !== index;
-    if (focusedCard && focusedCard !== slides[destination] && track.contains(focusedCard)) {
+    if (!automatic && focusedCard && focusedCard !== slides[destination] && track.contains(focusedCard)) {
       (slides[destination].querySelector('a') || track).focus({preventScroll: true});
     }
-    select(destination, changed);
-    track.scrollTo({left: position(index), behavior: animate && !reducedMotion.matches ? 'smooth' : 'instant'});
+    autoScroll = automatic;
+    select(destination, changed && !automatic);
+    const smooth = animate && !reducedMotion.matches && destination === next;
+    track.scrollTo({left: position(index), behavior: smooth ? 'smooth' : 'instant'});
   }
 
   controls.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
+    if (button === rotation) {
+      rotationChoice = !enabled();
+      playFromControl = rotationChoice;
+      updateRotation();
+      return;
+    }
     if (button.hasAttribute('data-step')) go(index + Number(button.dataset.step));
     else go(Number(button.dataset.slide));
+    scheduleRotation();
   });
   carousel.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
     go(index + (event.key === 'ArrowLeft' ? -1 : 1));
+    scheduleRotation();
   });
   track.addEventListener('scroll', () => {
     clearTimeout(scrollTimer);
@@ -62,17 +110,19 @@ for (const carousel of document.querySelectorAll('[data-rp-carousel]')) {
       slides.forEach((_, i) => {
         if (Math.abs(position(i) - track.scrollLeft) < Math.abs(position(nearest) - track.scrollLeft)) nearest = i;
       });
-      if (nearest !== index) select(nearest, true);
+      if (nearest !== index) select(nearest, !autoScroll);
+      autoScroll = false;
     }, 140);
   }, {passive: true});
   track.addEventListener('touchstart', event => {
     suppressClickUntil = 0;
     const finger = event.touches[0];
     touch = event.touches.length === 1 ? {x: finger.clientX, y: finger.clientY} : null;
+    clearTimeout(rotationTimer);
   }, {passive: true});
-  track.addEventListener('touchcancel', () => { touch = null; }, {passive: true});
+  track.addEventListener('touchcancel', () => { touch = null; scheduleRotation(); }, {passive: true});
   track.addEventListener('touchend', event => {
-    if (!touch) return;
+    if (!touch) { scheduleRotation(); return; }
     const finger = event.changedTouches[0];
     const dx = finger.clientX - touch.x;
     const dy = finger.clientY - touch.y;
@@ -81,6 +131,7 @@ for (const carousel of document.querySelectorAll('[data-rp-carousel]')) {
       suppressClickUntil = performance.now() + 450;
       go(index + (dx < 0 ? 1 : -1));
     }
+    scheduleRotation();
   }, {passive: true});
   track.addEventListener('click', event => {
     const touchClick = event.pointerType === 'touch' || event.sourceCapabilities?.firesTouchEvents;
@@ -89,5 +140,34 @@ for (const carousel of document.querySelectorAll('[data-rp-carousel]')) {
   controls.hidden = false;
   carousel.dataset.ready = '';
   select(0, false);
-  if (window.ResizeObserver) new ResizeObserver(() => go(index, false)).observe(track);
+  carousel.addEventListener('pointerover', event => {
+    if (event.pointerType === 'touch') return;
+    const onControl = rotation.contains(event.target);
+    if (!hovered || overRotation !== onControl) {
+      hovered = true;
+      overRotation = onControl;
+      scheduleRotation();
+    }
+  });
+  carousel.addEventListener('pointerleave', event => {
+    if (event.pointerType !== 'touch') { hovered = overRotation = false; scheduleRotation(); }
+  });
+  carousel.addEventListener('focusin', scheduleRotation);
+  carousel.addEventListener('focusout', () => queueMicrotask(scheduleRotation));
+  document.addEventListener('visibilitychange', scheduleRotation);
+  reducedMotion.addEventListener('change', updateRotation);
+  const observer = window.ResizeObserver ? new ResizeObserver(() => go(index, false, true)) : null;
+  observer?.observe(track);
+  window.addEventListener('pagehide', () => {
+    suspended = true;
+    clearTimeout(rotationTimer);
+    clearTimeout(scrollTimer);
+    observer?.disconnect();
+  });
+  window.addEventListener('pageshow', () => {
+    suspended = false;
+    observer?.observe(track);
+    scheduleRotation();
+  });
+  updateRotation();
 }

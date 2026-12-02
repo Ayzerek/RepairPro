@@ -28,6 +28,7 @@ function rpServiceCarousel(bool $forLogin): void
         <?php endforeach; ?>
         </div>
         <div class="rp-carousel-controls" hidden>
+            <button type="button" class="rp-slide-rotation" data-rotation aria-label="Автоматты ауысуды кідірту" aria-controls="<?= $id ?>"><span class="rp-rotation-icon" aria-hidden="true"></span><span data-rotation-label>Кідірту</span></button>
             <div class="rp-slide-dots" role="group" aria-label="Карточканы таңдау">
                 <?php foreach ($items as $index => $item): ?><button type="button" class="rp-slide-dot" data-slide="<?= $index ?>" aria-label="<?= $item[3] ?>" aria-controls="<?= $id ?>"<?= $index === 0 ? ' aria-current="true"' : '' ?>><span></span></button><?php endforeach; ?>
             </div>

@@ -109,7 +109,7 @@ function getStepIndex($status) {
     <link rel="stylesheet" href="desktop_assets/vendor/fontawesome/css/solid.min.css">
     <link rel="stylesheet" href="desktop_assets/theme.css">
     <link rel="stylesheet" href="desktop_assets/cabinets.css">
-    <link rel="stylesheet" href="desktop_assets/carousel.css"><script defer src="desktop_assets/carousel.js"></script>
+    <link rel="stylesheet" href="desktop_assets/carousel.css?v=2"><script defer src="desktop_assets/carousel.js?v=2"></script>
 <link rel="stylesheet" href="desktop_assets/stats.css"><script defer src="desktop_assets/stats.js"></script>
 </head>
 <body class="rp-cabinet cab-client">
