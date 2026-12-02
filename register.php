@@ -11,7 +11,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $password = trim($_POST['password']);
     $role = $_POST['role'] ?? 'client';
 
-    if (!empty($full_name) && !empty($email) && !empty($password)) {
+    if (!in_array($role, ['client', 'master'], true)) {
+        $error = 'Тізімнен тіркелу рөлін таңдаңыз.';
+    } elseif (!empty($full_name) && !empty($email) && !empty($password)) {
         $check = $pdo->prepare("SELECT id FROM users WHERE email = ?");
         $check->execute([$email]);
 

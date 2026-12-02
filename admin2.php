@@ -1,4 +1,3 @@
-
 <?php
 require_once 'db2.php';
 
@@ -256,6 +255,7 @@ body {background:#f1f5f9;color:#1e293b;font-family:Arial,sans-serif}
 <nav class="menu">
 <a class="<?= $page==='dashboard'?'active':'' ?>" href="?page=dashboard"><i class="fa-solid fa-chart-pie"></i> Dashboard</a>
 <a class="<?= $page==='orders'?'active':'' ?>" href="?page=orders"><i class="fa-solid fa-list"></i> Тапсырыстар</a>
+<a href="staff_service.php"><i class="fa-solid fa-calendar-check"></i> Сервис орталығы</a>
 <a class="<?= $page==='masters'?'active':'' ?>" href="?page=masters"><i class="fa-solid fa-user-gear"></i> Мастерлер</a>
 <a class="<?= $page==='inventory'?'active':'' ?>" href="?page=inventory"><i class="fa-solid fa-box"></i> Қойма</a>
 <a class="<?= $page==='clients'?'active':'' ?>" href="?page=clients"><i class="fa-solid fa-users"></i> Клиенттер</a>
@@ -331,7 +331,7 @@ foreach($stats as $st):
 <tr><th>ID</th><th>Клиент</th><th>Құрылғы</th><th>Мәселе</th><th>Мастер</th><th>Статус</th><th>Басқару</th></tr>
 <?php foreach($requests as $r): ?>
 <tr>
-<td><?=$r['id']?></td>
+<td><a href="staff_service.php?view=orders&amp;id=<?=(int)$r['id']?>">#<?=(int)$r['id']?></a></td>
 <td><?=h($r['client_name'])?></td>
 <td><?=h($r['device'])?></td>
 <td><?=h($r['problem'])?></td>

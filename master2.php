@@ -1,5 +1,7 @@
-﻿<?php
+<?php
 require_once 'db2.php';
+
+if (session_status() !== PHP_SESSION_ACTIVE) session_start();
 
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'master') {
     header('Location: login2.php');
@@ -126,6 +128,7 @@ $inventory_items = $inventory_stmt->fetchAll();
         <a class="navbar-brand fw-bold" href="master2.php"><i class="fa-solid fa-screwdriver-wrench text-warning me-2"></i> РЁРµР±РµСЂ РџР°РЅРµР»С–</a>
         <div class="d-flex align-items-center gap-3 text-light">
             <span><i class="fa-solid fa-user-gear text-warning me-1"></i> <?=htmlspecialchars($_SESSION['full_name'])?></span>
+            <a href="staff_service.php" class="btn btn-outline-light btn-sm rounded-pill">Сервис орталығы</a>
             <a href="logout2.php" class="btn btn-outline-light btn-sm rounded-pill"><i class="fa-solid fa-right-from-bracket"></i> РЁС‹Т“Сѓ</a>
         </div>
     </div>
@@ -237,17 +240,17 @@ $inventory_items = $inventory_stmt->fetchAll();
                                 <div class="border rounded-3 p-3 position-relative bg-light <?=$req['master_id']==$master_id ? 'border-success' : ''?>">
 
                                     <div class="d-flex justify-content-between align-items-center mb-2">
-                                        <h6 class="fw-bold text-dark m-0">#<?=$req['id']?> <?=htmlspecialchars($req['device_type'])?></h6>
+                                        <h6 class="fw-bold text-dark m-0"><?php if (empty($req['master_id']) || $req['master_id']==$master_id): ?><a href="staff_service.php?view=orders&amp;id=<?=(int)$req['id']?>">#<?=(int)$req['id']?></a><?php else: ?>#<?=(int)$req['id']?><?php endif ?> <?=htmlspecialchars($req['device'] ?? $req['device_type'] ?? '')?></h6>
                                         <span class="badge bg-primary"><?=$req['status']?></span>
                                     </div>
                                     <p class="small text-muted mb-1"><strong>РљР»РёРµРЅС‚:</strong> <?=htmlspecialchars($req['client_name'])?> (<?=$req['client_phone']?>)</p>
-                                    <p class="small text-secondary mb-1"><strong>РЎРёРїР°С‚С‚Р°РјР°СЃС‹:</strong> <?=htmlspecialchars($req['description'])?></p>
+                                    <p class="small text-secondary mb-1"><strong>РЎРёРїР°С‚С‚Р°РјР°СЃС‹:</strong> <?=htmlspecialchars($req['problem'] ?? $req['description'] ?? '')?></p>
 
                                     <?php if ($req['bring_date']): ?>
                                         <p class="small text-danger mb-2"><i class="fa-solid fa-calendar-day me-1"></i>РђР»С‹Рї РєРµР»Сѓ РјРµСЂР·С–РјС–: <strong><?=date('d.m.Y H:i', strtotime($req['bring_date']))?></strong></p>
                                     <?php endif; ?>
 
-                                    <?php if ($req['image_path']): ?>
+                                    <?php if (!empty($req['image_path'])): ?>
                                         <div class="mb-2"><a href="<?=$req['image_path']?>" target="_blank" class="btn btn-sm btn-outline-info"><i class="fa-solid fa-image me-1"></i>РЎСѓСЂРµС‚С‚С– РєУ©СЂСѓ</a></div>
                                     <?php endif; ?>
 
@@ -346,7 +349,7 @@ $inventory_items = $inventory_stmt->fetchAll();
                                         <?php foreach ($inventory_items as $idx => $item): ?>
                                             <tr>
                                                 <td><?=$idx+1?></td>
-                                                <td class="fw-bold text-dark"><?=htmlspecialchars($item['item_name'])?></td>
+                                                <td class="fw-bold text-dark"><?=htmlspecialchars($item['name'] ?? $item['item_name'] ?? '')?></td>
                                                 <td><span class="badge bg-info text-dark"><?=$item['quantity']?> С€С‚</span></td>
                                                 <td class="fw-bold text-success"><?=number_format($item['price'], 0, '', ' ')?> в‚ё</td>
                                                 <td class="small text-muted"><?=date('d.m.Y', strtotime($item['created_at']))?></td>

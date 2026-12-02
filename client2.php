@@ -1,5 +1,6 @@
 ﻿<?php
 require_once 'db2.php';
+if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); }
 
 if (!isset($_SESSION['user_id'])) { header('Location: login2.php'); exit; }
 if ($_SESSION['role'] !== 'client') {
@@ -12,23 +13,8 @@ $message = '';
 
 // 1. Р–Р°ТЈР° С‚Р°РїСЃС‹СЂС‹СЃ Р±РµСЂСѓ
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_request'])) {
-    $device_type = trim($_POST['device_type']);
-    $description = trim($_POST['description']);
-    $bring_date = $_POST['bring_date'];
-    $image_path = NULL;
-
-    if (!empty($_FILES['image']['name'])) {
-        $target_dir = "uploads/";
-        if (!file_exists($target_dir)) { mkdir($target_dir, 0777, true); }
-        $image_path = $target_dir . time() . '_' . basename($_FILES["image"]["name"]);
-        move_uploaded_file($_FILES["image"]["tmp_name"], $image_path);
-    }
-
-    if (!empty($device_type) && !empty($description)) {
-        $stmt = $pdo->prepare("INSERT INTO requests (client_id, device_type, description, image_path, bring_date, status) VALUES (?, ?, ?, ?, ?, 'Р–Р°ТЈР°')");
-        $stmt->execute([$user_id, $device_type, $description, $image_path, $bring_date]);
-        $message = 'РўР°РїСЃС‹СЂС‹СЃС‹ТЈС‹Р· СЃУ™С‚С‚С– Т›Р°Р±С‹Р»РґР°РЅРґС‹! Р‘РµР»РіС–Р»РµРЅРіРµРЅ РєТЇРЅС– СЃРµСЂРІРёСЃРєРµ Р°Р»С‹Рї РєРµР»С–ТЈС–Р·.';
-    }
+    header('Location: client_service.php', true, 303);
+    exit;
 }
 
 // 2. Р”РёР°РіРЅРѕСЃС‚РёРєР°РґР°РЅ СЃРѕТЈ РєР»РёРµРЅС‚С‚С–ТЈ РЅТ±СЃТ›Р°СѓР»С‹Т“С‹РЅ Р¶С–Р±РµСЂСѓС–
@@ -248,25 +234,9 @@ function getStepIndex($status) {
         <div class="col-lg-5">
             <div class="card card-custom p-4">
                 <h5 class="fw-bold mb-3 text-dark"><i class="fa-solid fa-plus-circle text-primary me-2"></i>Р–Р°ТЈР° С‚Р°РїСЃС‹СЂС‹СЃ Р±РµСЂРµРјС–РЅ</h5>
-                <form method="POST" enctype="multipart/form-data">
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-secondary">ТљТ±СЂС‹Р»Т“С‹ С‚ТЇСЂС– & РњРѕРґРµР»С–</label>
-                        <input type="text" name="device_type" class="form-control form-control-lg fs-6" required placeholder="РњС‹СЃР°Р»С‹: Asus ROG / iPhone 13 Pro">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-secondary">РђТ›Р°СѓР»С‹Т› СЃРёРїР°С‚С‚Р°РјР°СЃС‹</label>
-                        <textarea name="description" class="form-control" rows="3" required placeholder="РќРµРЅС– Р¶У©РЅРґРµСѓ РєРµСЂРµРє? РЎРёРїР°С‚С‚Р°Рї Р¶Р°Р·С‹ТЈС‹Р·..."></textarea>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-secondary"><i class="fa-solid fa-camera me-1"></i>ТљТ±СЂС‹Р»Т“С‹ СЃСѓСЂРµС‚С–РЅ Р¶ТЇРєС‚РµСѓ</label>
-                        <input type="file" name="image" class="form-control" accept="image/*">
-                    </div>
-                    <div class="mb-4">
-                        <label class="form-label small fw-bold text-secondary"><i class="fa-solid fa-calendar-day me-1 text-primary"></i>РЎРµСЂРІРёСЃРєРµ Р°Р»С‹Рї РєРµР»РµС‚С–РЅ РєТЇРЅ & СѓР°Т›С‹С‚</label>
-                        <input type="datetime-local" name="bring_date" class="form-control" required>
-                    </div>
-                    <button type="submit" name="add_request" class="btn btn-primary w-100 fw-bold py-2 shadow-sm rounded-3"><i class="fa-solid fa-paper-plane me-2"></i>РўР°РїСЃС‹СЂС‹СЃС‚С‹ Р–С–Р±РµСЂСѓ</button>
-                </form>
+                <p class="text-secondary mb-3">Қабылдаудың бос уақытын таңдаңыз немесе құрылғыны алып кетуге курьер шақырыңыз.</p>
+                <a class="btn btn-primary w-100 fw-bold py-2 rounded-3" href="client_service.php">Жөндеуге жазылу</a>
+                <a class="btn btn-outline-primary w-100 mt-2" href="client_service.php?tab=requests">Қабылдау талондары мен кепілдіктер</a>
             </div>
         </div>
 
@@ -315,6 +285,7 @@ function getStepIndex($status) {
                                 <span class="badge bg-primary px-3 py-2 rounded-pill fs-7"><?=$req['status']?></span>
                             </div>
 
+                            <a class="btn btn-outline-primary btn-sm rounded-pill mb-2" href="client_service.php?id=<?= (int)$req['id'] ?>">Талон және кепілдік</a>
                             <p class="small text-secondary mb-2"><strong>РђТ›Р°СѓР»С‹Т“С‹:</strong> <?=htmlspecialchars($req['problem'] ?? $req['description'] ?? '')?></p>
 
                             <?php if ($req['bring_date']): ?>
