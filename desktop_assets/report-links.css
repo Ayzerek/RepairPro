@@ -1,0 +1,11 @@
+.section-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.section-report-link { display: inline-flex; gap: 8px; align-items: center; min-height: 42px; padding: 8px 14px; border: 1px solid #b6c8bb; border-radius: 8px; background: #fffefa; text-decoration: none; font-weight: 600; }
+.section-report-link:hover { background: #edf4e9; }
+.report-index { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(290px,100%),1fr)); gap: 16px; }
+.report-index .staff-panel { margin: 0; }
+.report-index ul { list-style: none; margin: 0; padding: 0 22px 16px; }
+.report-index li { border-top: 1px solid var(--line); }
+.report-index li a { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 45px; color: var(--ink); text-decoration: none; padding: 8px 0; }
+.report-index li a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.report-index li svg { width: 16px; height: 16px; color: var(--green); flex: none; }
+@media print { .report-index, .section-actions { display: none; } }

@@ -195,7 +195,8 @@ def run(args):
         sessions.mkdir()
         for name in ["admin2.php", "master2.php", "client2.php", "stats_data.php", "repair_service.php",
                      "courier_tracking.php", "auth.php", "auth_view.php", "login2.php", "logout2.php",
-                     "staff_service.php", "client_service.php", "service_document.php", "act2.php", "register.php"]:
+                     "staff_service.php", "client_service.php", "service_document.php", "act2.php", "register.php",
+                     "inventory_service.php", "admin_report_data.php", "service_report_data.php", "admin_report.php"]:
             shutil.copy2(ROOT / name, site / name)
         for directory in ["desktop_assets", "staff_assets", "service_assets"]:
             shutil.copytree(ROOT/directory, site/directory)

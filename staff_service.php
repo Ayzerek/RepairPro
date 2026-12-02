@@ -210,6 +210,11 @@ foreach ($tabs as $key=>$title) $navItems[] = [$key, $title, serviceLink(['view'
 <?php rpStaffSidebar(['Сервис орталығы'=>$navItems], $view, $home, $roleLabel, $home, 'Кабинетке оралу'); ?>
 <main class="staff-main service-main"><div class="staff-crumb"><span><a href="<?=e($home)?>">RepairPro</a> <i>/</i> Сервис орталығы</span></div>
 <header class="staff-title"><h1><?=e($active ? ticketNumber($id) : $tabs[$view])?></h1>
+<?php if (!$active && $role === 'admin'):
+    $reportQuery = ['section' => $view === 'orders' ? 'service_orders' : $view];
+    if ($view === 'schedule') $reportQuery['day'] = $day;
+    if ($view === 'warranty' && !empty($parent)) $reportQuery['parent'] = $parent;
+?><a class="text-link" href="admin_report.php?<?=e(http_build_query($reportQuery))?>"><?=rpStaffIcon('print')?> Бөлім есебі</a><?php endif ?>
 <?php if ($active): ?><a class="text-link" href="<?=e(serviceLink(['view'=>$view]))?>"><?=rpStaffIcon('back')?> <?=e($tabs[$view])?></a><?php endif ?></header>
     <?php if ($notice): ?><p class="notice" role="status"><?=e($notice)?></p><?php endif ?>
 <?php if ($error): ?><p class="notice error" role="alert"><?=e($error)?></p>

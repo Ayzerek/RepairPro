@@ -1,0 +1,41 @@
+.report-view { margin: 0; background: var(--rp-paper); color: var(--rp-ink); font: 1rem/1.5 "Segoe UI", Arial, sans-serif; }
+.report-tools, .report-sheet { box-sizing: border-box; width: min(1050px,calc(100% - 32px)); margin: 20px auto; }
+.report-tools, .report-tools div, .document-head { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.report-tools a { color: var(--rp-teal); font-weight: 600; font-size: .9rem; text-underline-offset: 3px; }
+.report-tools button { background: var(--rp-pine); color: white; font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; }
+.report-sheet { background: white; min-height: 450px; padding: clamp(20px,4vw,42px); border: 1px solid var(--rp-line); border-radius: 12px; }
+.document-head { padding-bottom: 20px; border-bottom: 2px solid var(--rp-pine); }
+.document-head time { font-size: .8rem; color: var(--rp-muted); text-align: right; }
+.document-head b { color: var(--rp-ink); font-weight: 600; }
+.report-sheet h1 { font-size: clamp(26px,3.8vw,42px); line-height: 1.12; letter-spacing: -.04em; margin: 28px 0 22px; }
+.report-metrics { display: flex; flex-wrap: wrap; gap: 14px 26px; margin: 0 0 24px; }
+.report-metrics div { border-left: 2px solid #94b9a3; padding-left: 12px; }
+.report-metrics dt { color: var(--rp-muted); font-size: .82rem; }
+.report-metrics dd { margin: 4px 0 0; font-size: 1.12rem; font-weight: 650; }
+.report-scroll { overflow-x: auto; }
+.report-table { border-collapse: collapse; width: 100%; font-size: .88rem; line-height: 1.35; }
+.report-table th, .report-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--rp-line); vertical-align: top; }
+.report-table th { color: var(--rp-pine); font-size: .82rem; background: #eff4ec; }
+.report-view[data-section=inventory] :is(th,td):not(:first-child),
+.report-view[data-section=purchase] :is(th,td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.report-note, .report-empty { margin: 10px 0 20px; color: var(--rp-muted); }
+.report-empty { border-block: 1px solid var(--rp-line); padding: 18px 0; }
+@media(max-width:650px) {
+  .report-tools, .report-sheet { width: calc(100% - 20px); }
+  .report-tools, .report-tools div { flex-wrap: wrap; gap: 10px; }
+  .report-table { min-width: 520px; }
+  .report-view[data-section=inventory] table, .report-view[data-section=purchase] table { min-width: 690px; }
+}
+@media print {
+  .report-view { background: white; color: #111; font: 10pt/1.35 "Segoe UI",Arial,sans-serif; }
+  .report-tools { display: none; }
+  .report-sheet { width: auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; }
+  .report-scroll { overflow: visible; }
+  .report-view .report-table { min-width: 0; font-size: 9pt; }
+  .report-table td, .report-table th { padding: 5pt 4pt; overflow-wrap: anywhere; }
+  .report-table thead { display: table-header-group; }
+  .report-table tr { break-inside: avoid; }
+  .report-sheet h1 { font-size: 24pt; margin: 12pt 0; break-after: avoid; }
+  .report-metrics { gap: 10pt 16pt; margin-bottom: 12pt; break-inside: avoid; }
+  .report-metrics dd { font-size: 12pt; }
+}
