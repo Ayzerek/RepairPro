@@ -2,9 +2,11 @@
 require_once 'db2.php';
 require_once __DIR__ . '/repair_service.php';
 require_once __DIR__.'/auth.php';
+require_once __DIR__.'/payment_service.php';
+require_once __DIR__.'/desktop_assets/payment_view.php';
 $viewer = rpRequireRoles($pdo, ['client']);
 $user_id = $viewer['id'];
-$message = '';
+$message = ($_GET['success'] ?? '') === 'instruction' ? 'Нұсқаулығыңыз шеберге жіберілді.' : '';
 
 // 1. Жаңа тапсырыс беру
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_request'])) {
@@ -14,32 +16,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_request'])) {
 
 // 2. Диагностикадан соң клиенттің нұсқаулығын жіберуі
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['confirm_instruction'])) {
-    $req_id = (int)$_POST['request_id'];
-    $instruction = trim($_POST['client_instruction']);
-
-    $stmt = $pdo->prepare("UPDATE requests SET client_instruction = ?, status = 'Жөнделуде' WHERE id = ?");
-    $stmt->execute([$instruction, $req_id]);
-    $message = 'Нұсқаулығыңыз шеберге жіберілді! Жөндеу жұмысы басталды.';
+    try {
+        payCheckCsrf($_POST['csrf'] ?? null);
+        $reqId = (int)($_POST['request_id'] ?? 0);
+        $instruction = repairText($_POST['client_instruction'] ?? '', 1, 1000, 'Нұсқау');
+        repairTransaction($pdo, function () use ($pdo, $reqId, $user_id, $instruction) {
+            $request = repairStatement($pdo, 'SELECT status FROM requests WHERE id=? AND client_id=? FOR UPDATE',
+                [$reqId, $user_id])->fetch(PDO::FETCH_ASSOC);
+            if (!$request) throw new RepairServiceError('Өтінім табылмады.', 404);
+            if (repairCanonicalStatus((string)$request['status']) !== 'Диагностика жасалды') {
+                throw new RepairServiceError('Нұсқау диагностика аяқталғаннан кейін жіберіледі.', 409);
+            }
+            repairLockStatusChange($pdo, $reqId, 'Жөнделуде');
+            repairStatement($pdo, "UPDATE requests SET client_instruction=?, status='Жөнделуде' WHERE id=? AND client_id=?",
+                [$instruction, $reqId, $user_id]);
+        });
+        header('Location: client2.php?success=instruction', true, 303);
+        exit;
+    } catch (RepairServiceError $e) {
+        http_response_code($e->getCode());
+        $actionError = $e->getMessage();
+    }
 }
 
 // 3. Шебердің баға ұсынысын қабылдау
-if (isset($_GET['accept_offer']) && isset($_GET['req_id'])) {
-    $offer_id = (int)$_GET['accept_offer'];
-    $req_id = (int)$_GET['req_id'];
-
-    $stmt = $pdo->prepare("SELECT * FROM offers WHERE id = ?");
-    $stmt->execute([$offer_id]);
-    $offer = $stmt->fetch();
-
-    if ($offer) {
-        $stmt = $pdo->prepare("UPDATE requests SET master_id = ?, agreed_price = ?, status = 'Алып келуді күтуде' WHERE id = ?");
-        $stmt->execute([$offer['master_id'], $offer['price'], $req_id]);
-
-        $pdo->prepare("UPDATE offers SET status = 'accepted' WHERE id = ?")->execute([$offer_id]);
-        $pdo->prepare("UPDATE offers SET status = 'rejected' WHERE request_id = ? AND id != ?")->execute([$req_id, $offer_id]);
-
-        header("Location: client2.php");
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accept_offer'])) {
+    try {
+        payAcceptOffer($pdo, (int)($_POST['req_id'] ?? 0), (int)$_POST['accept_offer'], (string)($_POST['csrf'] ?? ''));
+        header('Location: client2.php', true, 303);
         exit;
+    } catch (RepairServiceError $e) {
+        http_response_code($e->getCode() >= 400 && $e->getCode() < 600 ? $e->getCode() : 400);
+        $actionError = $e->getMessage();
     }
 }
 
@@ -56,7 +64,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_msg'])) {
 }
 
 // Клиенттің барлық тапсырыстарын жүктеу
-$stmt = $pdo->prepare("SELECT * FROM requests WHERE client_id = ? ORDER BY created_at DESC");
+$stmt = $pdo->prepare("SELECT r.*, p.price_set_at, p.owner_price, COALESCE(p.stage,'unselected') AS payment_stage
+        FROM requests r LEFT JOIN repair_payments p ON p.request_id=r.id
+        WHERE r.client_id = ? ORDER BY r.created_at DESC");
 $stmt->execute([$user_id]);
 $requests = $stmt->fetchAll();
 foreach ($requests as &$requestRow) {
@@ -78,7 +88,7 @@ $total_spent = 0;
 foreach ($requests as $r) {
     if (in_array($r['status'], ['Дайын', 'Клиентке берілді'], true)) {
         $done_reqs++;
-        $total_spent += $r['agreed_price'];
+        if (!rpPayNeedsPrice($r)) $total_spent += $r['agreed_price'];
     } else {
         $active_reqs++;
     }
@@ -124,6 +134,7 @@ function getStepIndex($status) {
 <main class="cab-wrap cab-main">
     <div class="cab-hero"><div><p class="cab-role">Клиент кабинеті</p><h1>Жөндеу өтінімдері</h1></div><a class="btn cab-action" href="client_service.php"><i class="fa-solid fa-plus" aria-hidden="true"></i>Жөндеуге жазылу</a></div>
     <?php require_once __DIR__.'/desktop_assets/carousel.php'; rpServiceCarousel(false); ?>
+    <?php if (isset($actionError)): ?><div role="alert" class="alert alert-danger"><?= htmlspecialchars($actionError, ENT_QUOTES, 'UTF-8') ?></div><?php endif; ?>
     <?php if ($message): ?>
         <div class="alert alert-success border-0 shadow-sm mb-4 rounded-3"><i class="fa-solid fa-circle-check me-2"></i><?=$message?></div>
     <?php endif; ?>
@@ -132,7 +143,7 @@ function getStepIndex($status) {
     <section class="cab-kpis" aria-label="Жөндеу көрсеткіштері">
         <article class="cab-kpi dark"><div class="cab-kpi-title"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Белсенді өтінімдер</span></div><div class="cab-kpi-val"><?= (int)$active_reqs ?></div></article>
         <article class="cab-kpi sage"><div class="cab-kpi-title"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>Дайын өтінімдер</span></div><div class="cab-kpi-val"><?= (int)$done_reqs ?></div></article>
-        <article class="cab-kpi cream"><div class="cab-kpi-title"><i class="fa-solid fa-receipt" aria-hidden="true"></i><span>Дайын жөндеулердің құны</span></div><div class="cab-kpi-val"><?= number_format($total_spent, 0, '', ' ') ?> <small>₸</small></div></article>
+        <article class="cab-kpi cream"><div class="cab-kpi-title"><i class="fa-solid fa-receipt" aria-hidden="true"></i><span>Дайын жөндеулердің құны</span></div><div class="cab-kpi-val"><?= $total_spent > 0 ? htmlspecialchars(rpPayPriceText(number_format($total_spent, 2, '.', '')), ENT_QUOTES, 'UTF-8') : '—' ?></div></article>
     </section>
     <?php if (!isset($_GET['chat'])) require __DIR__.'/desktop_assets/stats.php'; ?>
     <div class="cab-content"><div>
@@ -182,6 +193,8 @@ function getStepIndex($status) {
                             </div>
 
                             <a class="btn btn-outline-primary btn-sm rounded-pill mb-2" href="client_service.php?id=<?= (int)$req['id'] ?>">Талон және кепілдік</a>
+                            <p class="mb-2"><strong><?= htmlspecialchars(rpPayOrderPrice($req), ENT_QUOTES, 'UTF-8') ?></strong><?php if (!rpPayNeedsPrice($req)): ?> · <?= htmlspecialchars(rpPayOrderLabel($req), ENT_QUOTES, 'UTF-8') ?><?php endif; ?></p>
+                            <a class="btn btn-outline-success btn-sm rounded-pill mb-2" href="payment.php?id=<?= (int)$req['id'] ?>">Жөндеу төлемі</a>
                             <p class="small text-secondary mb-2"><strong>Ақаулығы:</strong> <?=htmlspecialchars($req['problem'] ?? $req['description'] ?? '')?></p>
 
                             <?php if ($req['bring_date']): ?>
@@ -217,8 +230,8 @@ function getStepIndex($status) {
                             <?php endif; ?>
 
                             <!-- ЭТАП 1: Шеберлер ұсынысы -->
-                            <?php if ($hasOffers && $req['status'] === 'Жаңа'):
-                                $offers = $pdo->prepare("SELECT o.*, u.full_name FROM offers o JOIN users u ON o.master_id = u.id WHERE request_id = ?");
+                            <?php if ($hasOffers && empty($req['payment_required']) && $req['status'] === 'Жаңа'):
+                                $offers = $pdo->prepare("SELECT o.*, u.full_name FROM offers o JOIN users u ON o.master_id = u.id WHERE o.request_id = ? AND (o.status IS NULL OR o.status='pending')");
                                 $offers->execute([$req['id']]);
                                 $all_offers = $offers->fetchAll();
                             ?>
@@ -235,7 +248,11 @@ function getStepIndex($status) {
                                                 </div>
                                                 <div class="d-flex align-items-center gap-2">
                                                     <span class="text-success fw-bold fs-6"><?=$off['price']?> ₸</span>
-                                                    <a href="client2.php?accept_offer=<?=$off['id']?>&req_id=<?=$req['id']?>" class="btn btn-sm btn-success fw-bold rounded-pill">Таңдау</a>
+                                                    <form method="post">
+                                                        <input type="hidden" name="csrf" value="<?= htmlspecialchars(payCsrf(), ENT_QUOTES, 'UTF-8') ?>">
+                                                        <input type="hidden" name="req_id" value="<?= (int)$req['id'] ?>">
+                                                        <button type="submit" name="accept_offer" value="<?= (int)$off['id'] ?>" class="btn btn-sm btn-success fw-bold rounded-pill">Таңдау</button>
+                                                    </form>
                                                 </div>
                                             </div>
                                         <?php endforeach; ?>
@@ -251,6 +268,7 @@ function getStepIndex($status) {
                                     <form method="POST">
                                         <input type="hidden" name="request_id" value="<?=$req['id']?>">
                                         <label class="form-label small fw-bold text-dark">Сіздің нұсқауыңыз (Мысалы: Тек экранын ауыстырыңыз):</label>
+                                        <input type="hidden" name="csrf" value="<?= htmlspecialchars(payCsrf(), ENT_QUOTES, 'UTF-8') ?>">
                                         <textarea name="client_instruction" class="form-control form-control-sm mb-2" rows="2" placeholder="Нұсқаулықты жазыңыз..." required></textarea>
                                         <button type="submit" name="confirm_instruction" class="btn btn-sm btn-warning fw-bold text-dark rounded-pill"><i class="fa-solid fa-paper-plane me-1"></i>Нұсқаулықты жіберу & Жөндеуді бастау</button>
                                     </form>
@@ -263,7 +281,6 @@ function getStepIndex($status) {
                                         <p class="small mb-2 text-primary"><strong>Сіздің нұсқауыңыз:</strong> <?=htmlspecialchars($req['client_instruction'])?></p>
                                     <?php endif; ?>
                                     <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
-                                        <span class="fw-bold text-success fs-6">Келісілген баға: <?=$req['agreed_price']?> ₸</span>
                                         <div class="d-flex gap-2">
                                             <div class="dropdown">
                                                 <button class="btn btn-sm btn-outline-dark dropdown-toggle rounded-pill" type="button" data-bs-toggle="dropdown">

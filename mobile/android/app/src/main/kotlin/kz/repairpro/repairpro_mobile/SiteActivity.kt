@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +20,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
 import java.net.URI
+import java.net.InetAddress
 
 class SiteActivity : Activity() {
     private lateinit var web: WebView
@@ -27,13 +29,20 @@ class SiteActivity : Activity() {
     private lateinit var problem: TextView
     private lateinit var progress: ProgressBar
     private lateinit var home: String
+    private var openingEntry: String? = null
+    private val knownSites by lazy {
+        listOf(getString(R.string.repairpro_site), getString(R.string.repairpro_site_alternate))
+            .filter { validated(it) != null }.distinct()
+    }
     private val options by lazy { getSharedPreferences("repairpro.site", MODE_PRIVATE) }
     private val pine = Color.rgb(16, 46, 41)
     private fun dp(value: Int) = (resources.displayMetrics.density * value).toInt()
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        home = options.getString("entry", null) ?: getString(R.string.repairpro_site)
+        val saved = options.getString("entry", null)
+        home = if (saved != null && saved !in knownSites) saved else currentNetworkEntry()
+        state?.getString("activeSite")?.takeIf { it in knownSites || it == saved }?.let { home = it }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pine) }
         root.setOnApplyWindowInsetsListener { view, insets ->
             view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
@@ -93,12 +102,23 @@ class SiteActivity : Activity() {
                 progress.visibility = View.VISIBLE
             }
             override fun onPageFinished(view: WebView, url: String) {
+                if (url == openingEntry) openingEntry = null
                 progress.visibility = View.INVISIBLE
                 if (trustedOrigin(url)) {
                     view.evaluateJavascript("window.print=function(){location.href='repairpro-print://document'}", null)
                 }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame && request.method == "GET" && request.url.toString() == openingEntry &&
+                    error.errorCode in setOf(ERROR_CONNECT, ERROR_TIMEOUT, ERROR_HOST_LOOKUP)) {
+                    openingEntry = null
+                    val alternate = knownSites.firstOrNull { it != home }
+                    if (alternate != null) {
+                        home = alternate
+                        web.loadUrl(alternate)
+                        return
+                    }
+                }
                 if (request.isForMainFrame) failed("Сайтқа қосылу мүмкін болмады. Ноутбук пен телефон бір Wi-Fi желісінде екенін және сервис қосулы екенін тексеріңіз.")
             }
             override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler,
@@ -119,6 +139,19 @@ class SiteActivity : Activity() {
     private fun validated(value: String): URI? = runCatching { URI(value) }.getOrNull()?.takeIf {
         it.scheme.equals("https", true) && it.host != null && it.rawUserInfo == null
     }
+    private fun currentNetworkEntry(): String {
+        val primary = knownSites.firstOrNull() ?: return ""
+        if (knownSites.size == 1) return primary
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val routes = connectivity.getLinkProperties(connectivity.activeNetwork)?.routes.orEmpty()
+        return knownSites.firstOrNull { entry ->
+            val host = URI(entry).host
+            host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}""")) && runCatching {
+                val ip = InetAddress.getByName(host)
+                routes.any { !it.isDefaultRoute && it.matches(ip) }
+            }.getOrDefault(false)
+        } ?: primary
+    }
 
     private fun trustedOrigin(value: String?): Boolean {
         val target = validated(value ?: return false) ?: return false
@@ -136,6 +169,7 @@ class SiteActivity : Activity() {
             failed("RepairPro сайтының HTTPS мекенжайын енгізіңіз.")
             return
         }
+        openingEntry = home.takeIf { it in knownSites && knownSites.size > 1 }
         displayWeb(); web.loadUrl(home)
     }
     private fun failed(message: String) {
@@ -188,6 +222,7 @@ class SiteActivity : Activity() {
     @Deprecated("Older Android back dispatch") override fun onBackPressed() = goBack()
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString("activeSite", home)
         if (web.visibility == View.VISIBLE) outState.putBundle("web", Bundle().apply { web.saveState(this) })
     }
     override fun onPause() { CookieManager.getInstance().flush(); web.onPause(); super.onPause() }

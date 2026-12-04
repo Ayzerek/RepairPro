@@ -11,28 +11,32 @@ plugins {
 
 abstract class SiteResources : DefaultTask() {
     @get:Input abstract val siteUrl: Property<String>
+    @get:Input abstract val alternateSite: Property<String>
     @get:Input abstract val caDer: Property<String>
     @get:OutputDirectory abstract val resDir: DirectoryProperty
 
     @TaskAction fun generate() {
         val output = resDir.get().asFile
         val site = siteUrl.get().trim()
-        val address = if (site.isEmpty()) null else URI(site)
-        require(address == null || (address.scheme == "https" && address.host != null &&
-                address.userInfo == null && address.rawQuery == null && address.fragment == null)) {
-            "REPAIRPRO_SITE must be a full HTTPS site entry URL without credentials, query or fragment."
+        val alternate = alternateSite.get().trim()
+        val addresses = listOf(site, alternate).filter { it.isNotEmpty() }.map { URI(it) }.distinct()
+        require(addresses.all { it.scheme == "https" && it.host != null &&
+                it.userInfo == null && it.rawQuery == null && it.fragment == null }) {
+            "Site entries must be HTTPS URLs without credentials, query or fragment."
         }
         val caFile = output.resolve("raw/repairpro_site_ca.der")
-        val localTrust = if (address != null && caDer.get().isNotEmpty()) {
+        val hosts = addresses.map { it.host }.distinct()
+        val localTrust = if (hosts.isNotEmpty() && caDer.get().isNotEmpty()) {
             caFile.parentFile.mkdirs()
             caFile.writeBytes(Base64.getDecoder().decode(caDer.get()))
-            """<domain-config cleartextTrafficPermitted="false"><domain includeSubdomains="false">${address.host}</domain>
+            val domains = hosts.joinToString("") { """<domain includeSubdomains="false">$it</domain>""" }
+            """<domain-config cleartextTrafficPermitted="false">$domains
                 <trust-anchors><certificates src="system"/><certificates src="@raw/repairpro_site_ca"/></trust-anchors></domain-config>"""
         } else {
             caFile.delete()
             ""
         }
-        val emulator = if (localTrust.isNotEmpty() && address?.host == "10.0.2.2") "" else
+        val emulator = if (localTrust.isNotEmpty() && "10.0.2.2" in hosts) "" else
             """<domain-config cleartextTrafficPermitted="true"><domain>10.0.2.2</domain></domain-config>"""
         output.resolve("xml/repairpro_site_security.xml").apply {
             parentFile.mkdirs()
@@ -41,7 +45,9 @@ abstract class SiteResources : DefaultTask() {
         }
         output.resolve("values/repairpro_site.xml").apply {
             parentFile.mkdirs()
-            writeText("""<resources><string name="repairpro_site" translatable="false">${site.replace("&","&amp;").replace("'","\\'")}</string></resources>""")
+            fun escaped(value: String) = value.replace("&","&amp;").replace("'","\\'")
+            writeText("""<resources><string name="repairpro_site" translatable="false">${escaped(site)}</string>
+                <string name="repairpro_site_alternate" translatable="false">${escaped(alternate)}</string></resources>""")
         }
     }
 }
@@ -54,6 +60,7 @@ androidComponents.onVariants { variant ->
     val variantName = variant.name.replaceFirstChar { it.uppercase() }
     val siteResources = tasks.register<SiteResources>("generate${variantName}RepairProSiteResources") {
         siteUrl.set(defines["REPAIRPRO_SITE"].orEmpty())
+        alternateSite.set(defines["REPAIRPRO_SITE_ALTERNATE"].orEmpty())
         caDer.set(defines["REPAIRPRO_CA_DER"].orEmpty())
     }
     variant.sources.res?.addGeneratedSourceDirectory(siteResources, SiteResources::resDir)

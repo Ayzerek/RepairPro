@@ -1,23 +1,30 @@
 <?php
 require_once 'db2.php';
 require_once __DIR__ . '/repair_service.php';
+require_once __DIR__ . '/payment_service.php';
+require_once __DIR__ . '/desktop_assets/payment_view.php';
 
 require_once __DIR__.'/auth.php';
 $viewer = rpRequireRoles($pdo, ['master']);
 $master_id = $viewer['id'];
-$message = '';
+$message = $_SESSION['repair_offer_notice'] ?? '';
+unset($_SESSION['repair_offer_notice']);
+$offerError = '';
 
 $hasOffers = (bool)$pdo->query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'offers'")->fetchColumn();
 // 1. Шебер баға ұсынады
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_offer'])) {
-    $req_id = (int)$_POST['request_id'];
-    $price = (float)$_POST['price'];
-    $comment = trim($_POST['comment']);
-
-    if ($price > 0) {
-        $stmt = $pdo->prepare("INSERT INTO offers (request_id, master_id, price, comment) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$req_id, $master_id, $price, $comment]);
-        $message = 'Баға ұсынысы жіберілді!';
+    try {
+        paySendOffer($pdo, (int)($_POST['request_id'] ?? 0),
+            is_string($_POST['price'] ?? null) ? $_POST['price'] : '',
+            is_string($_POST['comment'] ?? null) ? $_POST['comment'] : '',
+            is_string($_POST['csrf'] ?? null) ? $_POST['csrf'] : '');
+        $_SESSION['repair_offer_notice'] = 'Баға ұсынысы клиентке жіберілді.';
+        header('Location: master2.php', true, 303);
+        exit;
+    } catch (RepairServiceError $e) {
+        http_response_code($e->getCode());
+        $offerError = $e->getMessage();
     }
 }
 
@@ -26,16 +33,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_diagnosis'])) {
     $req_id = (int)$_POST['request_id'];
     $diagnosis_note = trim($_POST['diagnosis_note']);
 
-    $stmt = $pdo->prepare("UPDATE requests SET diagnosis_note = ?, status = 'Диагностика жасалды' WHERE id = ?");
-    $stmt->execute([$diagnosis_note, $req_id]);
-    $message = 'Диагностика нәтижесі сақталды!';
+    try {
+        payCheckCsrf($_POST['csrf'] ?? null);
+        repairTransaction($pdo, function () use ($pdo, $req_id, $master_id, $diagnosis_note) {
+            repairLockStatusChange($pdo, $req_id, 'Диагностика жасалды', $master_id);
+            repairStatement($pdo, "UPDATE requests SET diagnosis_note=?, status='Диагностика жасалды' WHERE id=?", [$diagnosis_note, $req_id]);
+        });
+        $message = 'Диагностика нәтижесі сақталды!';
+    } catch (RepairServiceError $e) {
+        http_response_code($e->getCode());
+        $offerError = $e->getMessage();
+    }
 }
 
 // 3. Жөндеуді Аяқтау
-if (isset($_GET['finish_req'])) {
-    $req_id = (int)$_GET['finish_req'];
-    $pdo->prepare("UPDATE requests SET status = 'Дайын' WHERE id = ?")->execute([$req_id]);
-    $message = 'Тапсырыс дайын деп белгіленді!';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['finish_req'])) {
+    try {
+        payCheckCsrf($_POST['csrf'] ?? null);
+        $req_id = (int)$_POST['finish_req'];
+        repairTransaction($pdo, function () use ($pdo, $req_id, $master_id) {
+            repairLockStatusChange($pdo, $req_id, 'Дайын', $master_id);
+            repairStatement($pdo, "UPDATE requests SET status='Дайын' WHERE id=?", [$req_id]);
+        });
+        $message = 'Тапсырыс дайын деп белгіленді!';
+    } catch (RepairServiceError $e) {
+        http_response_code($e->getCode());
+        $offerError = $e->getMessage();
+    }
 }
 
 // 4. Складқа жаңа деталь қосу
@@ -66,7 +90,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_msg'])) {
 }
 
 // Тапсырыстарды алу
-$stmt = $pdo->query("SELECT r.*, u.full_name as client_name, u.phone as client_phone FROM requests r JOIN users u ON r.client_id = u.id ORDER BY r.created_at DESC");
+$stmt = $pdo->query("SELECT r.*, p.price_set_at, p.owner_price, u.full_name as client_name, u.phone as client_phone
+    FROM requests r JOIN users u ON r.client_id = u.id LEFT JOIN repair_payments p ON p.request_id=r.id ORDER BY r.created_at DESC");
 $requests = $stmt->fetchAll();
 foreach ($requests as &$requestRow) {
     $requestRow['status'] = repairCanonicalStatus((string)$requestRow['status']);
@@ -89,7 +114,7 @@ foreach ($requests as $r) {
     if ($r['status'] === 'Жөнделуде' || $r['status'] === 'Орындалуда' || $r['status'] === 'Алып келуді күтуде') $in_progress_count++;
     if (in_array($r['status'], ['Дайын', 'Клиентке берілді'], true)) {
         $done_count++;
-        $total_revenue += $r['agreed_price'];
+        if (!rpPayNeedsPrice($r)) $total_revenue += $r['agreed_price'];
     }
 }
 
@@ -125,7 +150,8 @@ $inventory_items = $inventory_stmt->fetchAll();
 
 <main class="cab-wrap cab-main">
     <div class="cab-hero"><div><p class="cab-role">Шебер кабинеті</p><h1>Жұмыс үстелі</h1></div><a class="btn cab-action" href="staff_service.php?view=orders"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>Қабылдау кезегі</a></div>
-    <?php if ($message): ?><div class="alert alert-success border-0 shadow-sm mb-4"><i class="fa-solid fa-circle-check me-2"></i><?=$message?></div><?php endif; ?>
+    <?php if ($message): ?><div class="alert alert-success border-0 shadow-sm mb-4"><i class="fa-solid fa-circle-check me-2"></i><?=htmlspecialchars($message, ENT_QUOTES, 'UTF-8')?></div><?php endif; ?>
+    <?php if ($offerError !== ''): ?><p role="alert" class="alert alert-warning"><?=htmlspecialchars($offerError, ENT_QUOTES, 'UTF-8')?></p><?php endif; ?>
 
     <!-- СТАТИСТИКА НӘТИЖЕЛЕРІ (DASHBOARD) -->
     <section class="cab-kpis" aria-label="Жөндеу көрсеткіштері">
@@ -199,19 +225,21 @@ $inventory_items = $inventory_stmt->fetchAll();
                                     <?php endif; ?>
 
                                     <!-- Егер Тапсырыс Жаңа болса -->
-                                    <?php if ($hasOffers && $req['status'] === 'Жаңа'): ?>
+                                    <?php if ($hasOffers && empty($req['payment_required']) && $req['status'] === 'Жаңа'): ?>
                                         <form method="POST" class="mt-3 bg-white p-2 rounded border">
+                                            <input type="hidden" name="csrf" value="<?=htmlspecialchars(payCsrf(), ENT_QUOTES, 'UTF-8')?>">
                                             <input type="hidden" name="request_id" value="<?=$req['id']?>">
                                             <div class="input-group input-group-sm mb-2">
-                                                <input type="number" name="price" class="form-control" placeholder="Баға ұсыну (₸)" required>
+                                                <input type="number" name="price" min="0.01" max="99999999.99" step="0.01" class="form-control" placeholder="Баға ұсыну (₸)" required>
                                                 <button type="submit" name="send_offer" class="btn btn-warning fw-bold">Жіберу</button>
                                             </div>
-                                            <input type="text" name="comment" class="form-control form-control-sm" placeholder="Түсіндірме">
+                                            <input type="text" name="comment" maxlength="1000" class="form-control form-control-sm" placeholder="Түсіндірме">
                                         </form>
 
                                     <!-- Егер Алып келуді күтуде болса -> ДИАГНОСТИКА -->
                                     <?php elseif ($req['master_id'] == $master_id && $req['status'] === 'Алып келуді күтуде'): ?>
                                         <form method="POST" class="mt-3 bg-white p-2 rounded border">
+                                            <input type="hidden" name="csrf" value="<?=htmlspecialchars(payCsrf(), ENT_QUOTES, 'UTF-8')?>">
                                             <input type="hidden" name="request_id" value="<?=$req['id']?>">
                                             <label class="form-label small fw-bold text-dark"><i class="fa-solid fa-stethoscope me-1 text-danger"></i>Диагностика ақауларын жазу:</label>
                                             <textarea name="diagnosis_note" class="form-control form-control-sm mb-2" rows="2" placeholder="Экран сынған, платада ақау бар..." required></textarea>
@@ -221,8 +249,8 @@ $inventory_items = $inventory_stmt->fetchAll();
                                     <!-- Басқа кезеңдерде -->
                                     <?php elseif ($req['master_id'] == $master_id): ?>
                                         <div class="mt-3 bg-white p-2 rounded border">
-                                            <?php if ($req['agreed_price']): ?>
-                                                <div class="small fw-bold text-success mb-1">Келісілген баға: <?=$req['agreed_price']?> ₸</div>
+                                            <div class="small fw-bold mb-1"><?=htmlspecialchars(rpPayOrderPrice($req), ENT_QUOTES, 'UTF-8')?></div>
+                                            <?php if (!rpPayNeedsPrice($req)): ?>
                                                 <div class="small text-muted mb-2">
                                                     Шебер сыйақысы (10%): <strong><?=number_format($req['agreed_price']*0.10, 0, '', ' ')?> ₸</strong>
                                                 </div>
@@ -233,7 +261,10 @@ $inventory_items = $inventory_stmt->fetchAll();
                                                 <?php if (in_array($req['status'], ['Дайын','Клиентке берілді'], true)): ?><a href="act2.php?type=completion&amp;id=<?=(int)$req['id']?>" class="btn btn-sm btn-outline-dark">Алу актісі</a><?php endif; ?>
                                                 <?php if ($hasMessages): ?><a href="master2.php?chat=<?=$req['id']?>" class="btn btn-sm btn-primary"><i class="fa-solid fa-comments me-1"></i>Чат</a><?php endif; ?>
                                                 <?php if (!in_array($req['status'], ['Дайын','Клиентке берілді'], true)): ?>
-                                                    <a href="master2.php?finish_req=<?=$req['id']?>" class="btn btn-sm btn-success fw-bold"><i class="fa-solid fa-check me-1"></i>Дайын ету</a>
+                                                    <form method="post" class="d-inline">
+                                                        <input type="hidden" name="csrf" value="<?=htmlspecialchars(payCsrf(), ENT_QUOTES, 'UTF-8')?>">
+                                                        <button name="finish_req" value="<?=(int)$req['id']?>" class="btn btn-sm btn-success fw-bold"><i class="fa-solid fa-check me-1"></i>Дайын ету</button>
+                                                    </form>
                                                 <?php endif; ?>
                                             </div>
                                         </div>

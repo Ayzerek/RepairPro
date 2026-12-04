@@ -34,6 +34,7 @@ def add_jobs(sql):
         (1102,2103,2102,'QA-Repaired-Notebook','Display replaced','Дайын',12500),
         (1103,2103,2104,'QA-Foreign-Device','Screen','Жаңа',0),
         (1104,2103,NULL,'QA-Unassigned-Device','Display','Жаңа',0);
+        UPDATE requests SET accepted_at=NOW(),agreed_price=9500 WHERE id=1101;
         INSERT INTO repair_service_details(request_id,qr_token,booking_at,delivery_method,courier_status,
             courier_address,courier_phone,courier_note) VALUES
         (1101,REPEAT('a',64),CURRENT_DATE + INTERVAL 3 DAY + INTERVAL 10 HOUR,'courier','requested',
@@ -52,6 +53,17 @@ def check_master(browser, host, password, sql):
         expect(page).to_have_url(route)
         expect(page.get_by_text('Сізге әзірге тапсырыс бекітілмеген.')).to_be_visible()
         add_jobs(sql)
+        # An assigned pickup must remain accessible until the device reaches the service.
+        with browser.new_context() as owner:
+            login(owner, host, 'owner', password)
+            orders = owner.new_page()
+            orders.goto(host + '/admin2.php?page=orders')
+            token = orders.locator('input[name=csrf_token]').first.input_value()
+            blocked = owner.request.post(host + '/admin2.php?page=orders', form={
+                'action':'status', 'id':'1101', 'status':'Дайын', 'csrf_token':token,
+            })
+            assert blocked.status == 409 and 'Құрылғы әлі сервиске қабылданбаған' in blocked.text()
+            assert sql('SELECT status FROM requests WHERE id=1101') == 'Жаңа'
         page.reload()
         expect(page.get_by_role('heading', level=1)).to_have_text('Құжаттар')
         for foreign in ('QA-Foreign-Device', 'QA-Unassigned-Device'):

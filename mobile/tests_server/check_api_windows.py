@@ -9,6 +9,7 @@ Starts temporary loopback services, imports the repository schema, and discards 
 fixture accounts and storage when the test finishes. Requires only Python 3.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime
 import http.cookiejar
 import json
@@ -76,6 +77,73 @@ def post(label, client, action, status=200, **fields):
     checks.append(label)
     return data
 
+def check_payment_edits(client, fields, sql, dbargs, env):
+    def migrate(name):
+        sql((repo / 'migrations' / name).read_text(encoding='utf8'))
+
+    def locked(label, ident):
+        post(label + ' update denied', client, 'update', 409, id=ident, **dict(fields, problem='Өзгерген ақау'))
+        post(label + ' delete denied', client, 'delete', 409, id=ident)
+
+    def request(label):
+        result = post(label, client, 'create', **fields)
+        return result['requests'][0]['id']
+
+    def row(ident):
+        return next(r for r in post('read scoped payment amount', client, 'list')['requests'] if r['id'] == ident)
+
+    migrate('001_repair_service.sql')
+    migrate('006_repair_payments.sql')
+    selected = request('create before owner price migration')
+    sql(f"INSERT INTO repair_payments(request_id,stage,bank) VALUES({selected},'selected','kaspi')")
+    locked('pre-007 bank choice', selected)
+    issued = request('create pre-007 invoice')
+    sql(f"""INSERT INTO repair_payment_links(request_id,bank,amount,invoice_url,url_hash,issued_by)
+            VALUES({issued},'kaspi',100,'https://example.invalid/receipt',UNHEX(SHA2('invoice',256)),1)""")
+    locked('issued pre-007 invoice', issued)
+    migrate('007_owner_acceptance.sql')
+    pending = request('create before owner sets price')
+    sql(f'UPDATE requests SET agreed_price=750 WHERE id={pending}')
+    assert row(pending)['agreed_price'] == 0
+    post('unapproved estimate allows fault update', client, 'update', id=pending, agreed_price=888, **fields)
+    assert b'750.00' in sql(f'SELECT agreed_price FROM requests WHERE id={pending}')
+
+    # A quote committed while a stale client edit waits must win the request row lock.
+    with subprocess.Popen([mysql_bin / 'mysql.exe', *dbargs, '--batch', '--skip-column-names',
+                           '--unbuffered', 'test_mobile'], env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW) as owner:
+        owner.stdin.write(f"""START TRANSACTION;
+            UPDATE requests SET agreed_price=900.50 WHERE id={pending};
+            INSERT INTO repair_payments(request_id,price_set_at,owner_price) VALUES({pending},NOW(),900.50);
+            SELECT 'locked';
+            """.encode())
+        owner.stdin.flush()
+        assert owner.stdout.readline().strip() == b'locked'
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            waiting = pool.submit(post, 'stale edit waits for owner quote then fails', client, 'update', 409,
+                                  id=pending, **dict(fields, problem='Басқа ақау'))
+            try:
+                deadline = time.monotonic() + 5
+                while b'1' not in sql("""SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS"""):
+                    assert not waiting.done() and time.monotonic() < deadline, 'edit did not wait for owner lock'
+                    time.sleep(0.05)
+            finally:
+                owner.stdin.write(b'COMMIT;\nquit\n')
+                owner.stdin.flush()
+            waiting.result(timeout=8)
+    locked('owner-quoted new request', pending)
+    result = row(pending)
+    assert result['agreed_price'] == 900.50 and result['problem'] == fields['problem'].strip()
+    sql(f'UPDATE requests SET agreed_price=999 WHERE id={pending}')
+    assert row(pending)['agreed_price'] == 0
+    sql(f"UPDATE repair_payments SET stage='submitted',price_set_at=NULL WHERE request_id={pending}")
+    locked('submitted payment awaiting manual review', pending)
+    sql(f"UPDATE repair_payments SET stage='rejected' WHERE request_id={pending}")
+    locked('reviewed payment', pending)
+    accepted = request('create accepted request')
+    sql(f'UPDATE requests SET accepted_at=NOW() WHERE id={accepted}')
+    locked('accepted request', accepted)
+
 with tempfile.TemporaryDirectory(prefix='repairpro-api-') as scratch:
     scratch = Path(scratch)
     site = scratch / 'site'
@@ -102,8 +170,8 @@ with tempfile.TemporaryDirectory(prefix='repairpro-api-') as scratch:
             wait_port(db, dbport)
             def sql(query, database=True):
                 args=[mysql_bin / 'mysql.exe', *dbargs] + (['test_mobile'] if database else [])
-                subprocess.run(args, input=query.encode(), check=True, env=env, stdout=subprocess.PIPE,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
+                return subprocess.run(args, input=query.encode(), check=True, env=env, stdout=subprocess.PIPE,
+                                      creationflags=subprocess.CREATE_NO_WINDOW).stdout
             sql('CREATE DATABASE test_mobile CHARACTER SET utf8mb4;', False)
             sql((repo / 'database.sql').read_text(encoding='utf8'))
             pwd = secrets.token_hex(8)
@@ -230,6 +298,7 @@ with tempfile.TemporaryDirectory(prefix='repairpro-api-') as scratch:
             issue(['--user-id=6','--replace-owner-id=5'],new_password)
             post('transfer ends former grant mobile session',candidate,'list',401)
             post('ordinary successor owner has no mobile authorization',successor,'login',401,email='6@example.invalid',password=new_password)
+            check_payment_edits(a, fields, sql, dbargs, env)
             cfg.write_text("<?php die('fixture database error with private details');",encoding='utf8')
             assert post('db2 early exit hidden',a,'list',500)['error']=='Сервиске қосылу мүмкін болмады.'
             print('PASS:',len(checks),'HTTP checks;',', '.join(checks))

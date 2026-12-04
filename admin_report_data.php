@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/repair_service.php';
 require_once __DIR__.'/inventory_service.php';
+require_once __DIR__.'/desktop_assets/payment_view.php';
 
 function rpReportMoney(?string $decimal): string
 {
@@ -97,8 +98,10 @@ function rpDepartmentReport(PDO $pdo, string $section): array
                 $amountSelect = ',COALESCE(SUM(r.agreed_price) OVER (),0) AS report_amount';
             }
             $query = repairStatement($pdo, "SELECT r.id,r.created_at,r.client_id,r.master_id,r.agreed_price,r.status,
+                r.payment_required,p.price_set_at,p.owner_price,
                 $device AS device,$problem AS problem,c.full_name AS client,m.full_name AS master$amountSelect
                 FROM requests r LEFT JOIN users c ON c.id=r.client_id LEFT JOIN users m ON m.id=r.master_id
+                LEFT JOIN repair_payments p ON p.request_id=r.id
                 $filter ORDER BY r.id DESC", $values);
             foreach ($query as $r) {
                 $row = [rpReportOrderNumber((int)$r['id']),rpReportDate($r['created_at']),$r['client'] ?: '#'.$r['client_id']];
@@ -110,7 +113,7 @@ function rpDepartmentReport(PDO $pdo, string $section): array
                     $row[] = $r['master'] ?: ($r['master_id'] ? '#'.$r['master_id'] : 'Бекітілмеген');
                 }
                 $row[] = rpReportStatus($r['status']);
-                $row[] = rpReportMoney($r['agreed_price']);
+                $row[] = rpPayOrderPrice($r);
                 $rows[] = $row;
             }
             $metrics[$finance ? 'Аяқталған тапсырыс' : 'Барлық тапсырыс'] = (string)count($rows);

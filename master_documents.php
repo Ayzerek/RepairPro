@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/db2.php';
 require_once __DIR__.'/repair_service.php';
+require_once __DIR__.'/desktop_assets/payment_view.php';
 
 header('Cache-Control: private, no-store, max-age=0');
 header('Referrer-Policy: same-origin');
@@ -39,8 +40,10 @@ try {
         $diagnosis = $pdo->query("SHOW COLUMNS FROM requests LIKE 'diagnosis_note'")->fetchColumn()
             ? 'r.diagnosis_note' : 'NULL';
         $job = repairStatement($pdo, "SELECT r.id, r.status, r.created_at, r.bring_date, r.agreed_price,
+            r.payment_required,p.price_set_at,p.owner_price,
             $device AS device, $problem AS problem, $diagnosis AS diagnosis_note, u.full_name AS client,
             d.booking_at, d.received_at, d.symptom, d.started, d.tried FROM requests r
+            LEFT JOIN repair_payments p ON p.request_id=r.id
             LEFT JOIN users u ON u.id=r.client_id LEFT JOIN repair_service_details d ON d.request_id=r.id
             WHERE r.id=? AND r.master_id=?", [$id, $viewer['id']])->fetch(PDO::FETCH_ASSOC);
         if (!$job) {
@@ -78,7 +81,7 @@ $title = $sheet ? 'Жұмыс парағы' : 'Құжаттар';
 <dt>Өтінім ашылған уақыт</dt><dd><?=masterDocDate($job['created_at'], true)?></dd>
 <dt>Жоспарланған қабылдау</dt><dd><?=masterDocDate($job['booking_at'] ?? $job['bring_date'], !empty($job['booking_at']))?></dd>
 <?php if ($job['received_at']): ?><dt>Нақты қабылданған уақыт</dt><dd><?=masterDocDate($job['received_at'], true)?></dd><?php endif ?>
-<dt>Келісілген сома</dt><dd><?=$job['agreed_price'] === null ? 'Көрсетілмеген' : number_format((float)$job['agreed_price'], 2, ',', ' ').' ₸'?></dd></dl>
+<dt>Жөндеу бағасы</dt><dd><?=htmlspecialchars(rpPayOrderPrice($job), ENT_QUOTES, 'UTF-8')?></dd></dl>
 <h2>Клиент сипаттаған ақау</h2><p class="details"><?=masterDocText($job['problem'])?></p>
 <?php $answers = array_filter(['Белгісі'=>$job['symptom'], 'Қашан басталды'=>$job['started'], 'Клиент тексерген әрекет'=>$job['tried']], static fn($v) => $v !== null && $v !== ''); ?>
 <?php if ($answers): ?><h2>Диагностика сауалнамасы</h2><dl><?php foreach ($answers as $question=>$answer): ?><dt><?=masterDocText($question)?></dt><dd><?=masterDocText($answer)?></dd><?php endforeach ?></dl><?php endif ?>

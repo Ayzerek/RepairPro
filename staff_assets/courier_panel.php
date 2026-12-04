@@ -8,12 +8,13 @@ $eventLabels = [
     'requested'=>'Курьер сұралды','assigned'=>'Курьер тағайындалды','picked_up'=>'Клиент құрылғыны берді',
     'delivered'=>'Сервиске жеткізілді','received'=>'Сервис құрылғыны қабылдады','cancelled'=>'Курьер шақыруы тоқтатылды',
     'sharing_started'=>'Орналасқан жерді бөлісу басталды','sharing_stopped'=>'Орналасқан жерді бөлісу тоқтатылды',
-    'invite_issued'=>'Курьер сілтемесі берілді','invite_revoked'=>'Курьер сілтемесі қайтарылды'
+    'invite_issued'=>'Курьер сілтемесі берілді','invite_revoked'=>'Курьер сілтемесі қайтарылды',
+    'pickup_reopened'=>'Құрылғыны алып кету қайта ашылды'
 ];
 $actorLabels = ['admin'=>'Әкімші','master'=>'Шебер','courier'=>'Курьер','client'=>'Клиент','system'=>'Жүйе'];
 ?>
 <?php if ($canIssue): ?>
-<section class="box"><h2>Курьерге сілтеме беру</h2>
+<section class="box" id="courier-invitation"><h2>Курьерге сілтеме беру</h2>
   <?php if ($invite): require_once dirname(__DIR__).'/courier_url.php'; $inviteUrl = repairCourierUrl($invite); ?>
     <label class="field">Жеке сілтеме<input id="courier-invite-link" data-invite-link type="text" readonly value="<?=e($inviteUrl)?>"></label>
     <div class="row"><button class="secondary" data-copy-invite type="button">Сілтемені көшіру</button><span class="hint" data-copy-result role="status"></span></div>
@@ -25,8 +26,18 @@ $actorLabels = ['admin'=>'Әкімші','master'=>'Шебер','courier'=>'Ку�
   </div>
   <?php if ($courier['courier_status'] === 'assigned'): ?><p class="hint gap">Курьер сілтемені ашып, құрылғыны алған кезде клиент берген растау кодын енгізеді.</p><?php endif ?>
 </section>
+<?php else: ?>
+<section class="box" id="courier-invitation"><h2>Курьердің шақыру сілтемесі</h2>
+  <?php if ($courier['courier_status'] === 'requested' && !empty($r['payment_required']) && empty($r['accepted_at'])): ?>
+    <p>Әкімші банк төлемін растаған соң курьерді тағайындап, шақыру сілтемесін жасай аласыз.</p>
+  <?php elseif ($courier['courier_status'] === 'requested'): ?>
+    <p>Осы өтінімде «Курьерді тағайындау» түймесін басыңыз. Содан кейін жеке сілтеме жасай аласыз.</p>
+  <?php else: ?>
+    <p>Осы өтінімнің қазіргі күйінде алып кету сілтемесі жабық. Жеткізу тарихында бұрынғы әрекеттер көрсетіледі.</p>
+  <?php endif ?>
+</section>
 <?php endif ?>
-<?php if (in_array($courier['courier_status'], ['assigned','picked_up'], true)): $point=$courier['location']; ?>
+<?php if ($canIssue): $point=$courier['location']; ?>
 <section class="box"><h2>Курьердің орналасқан жері</h2>
   <div class="rp-courier-map" data-rp-map data-map-url="<?=e(serviceLink(['tracking'=>1,'id'=>$id]))?>" data-lat="<?=e($point['lat'] ?? '')?>" data-lon="<?=e($point['lon'] ?? '')?>" data-accuracy="<?=e($point['accuracy'] ?? '')?>"></div>
 </section>

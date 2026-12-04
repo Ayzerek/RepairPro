@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix='repairpro-web-service-') as tmp:
          '--port='+str(port),'--silent'],stdout=subprocess.DEVNULL)
     with open(Path(tmp)/'maria.log','wb') as log:
         process=subprocess.Popen([mysql/'mysqld.exe','--no-defaults','--basedir='+str(mysql.parent),
-                                  '--datadir='+str(data),'--bind-address=127.0.0.1','--port='+str(port),'--console'],
+                                  '--datadir='+str(data),'--tmpdir='+tmp,'--bind-address=127.0.0.1','--port='+str(port),'--console'],
                                  stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             deadline=time.monotonic()+25
@@ -74,6 +74,23 @@ with tempfile.TemporaryDirectory(prefix='repairpro-web-service-') as tmp:
                 results=list(parallel.map(claim,range(2)))
             assert results.count('conflict')==1 and sum(r.startswith('winner:') for r in results)==1,results
             print('PASS concurrent warranty submissions create a single active return')
+            pay_database=database+'_payments'
+            run([mysql/'mysql.exe',*db_args,'-e',f'CREATE DATABASE {pay_database} CHARACTER SET utf8mb4'])
+            env['REPAIR_TEST_DSN']=env['REPAIR_TEST_DSN'].replace(database,pay_database)
+            pay_cmd=[*php_args,root/'tests/payment_service_test.php']
+            before_gate=b'\n'.join(f.read_bytes() for f in sorted((root/'migrations').glob('*.sql')) if f.name<'007')
+            run([mysql/'mysql.exe',*db_args,pay_database],input=ddl+b'\n'+before_gate)
+            run([*pay_cmd,'before-upgrade'])
+            run([mysql/'mysql.exe',*db_args,pay_database],input=migration+b'\n'+migration)
+            verified=subprocess.run(pay_cmd,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            print(verified.stdout.decode('utf8'),end='',flush=True)
+            verified.check_returncode()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as parallel:
+                def review(action):
+                    return run([*pay_cmd,'race',action],stdout=subprocess.PIPE).stdout.decode()
+                assert sorted(parallel.map(review,['confirm','reject']))==['conflict','winner']
+            print(run([*pay_cmd,'verify-race'],stdout=subprocess.PIPE).stdout.decode('utf8'),end='',flush=True)
         finally:
             if process.poll() is None:
                 subprocess.run([mysql/'mysqladmin.exe',*db_args,'shutdown'],env=env,timeout=12,

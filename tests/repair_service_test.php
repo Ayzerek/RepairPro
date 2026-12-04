@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 ob_start();
-require dirname(__DIR__).'/repair_service.php';
+require dirname(__DIR__).'/payment_service.php';
 
 set_error_handler(static function (int $level, string $message, string $file, int $line): void {
     throw new ErrorException($message, 0, $level, $file, $line);
@@ -103,6 +103,19 @@ expect(rejected(fn()=>repairStaffReceive($pdo,3,'master',$r['qr_token']),409),'c
 expect(rejected(fn()=>repairStaffCourier($pdo,3,'master',$id,'delivered'),403),'unassigned master may only claim the open courier booking');
 loginAs(42,'admin');
 expect(rejected(fn()=>repairStaffCourier($pdo,42,'admin',$id,'delivered'),409),'courier cannot skip pickup');
+expect(rejected(fn()=>repairStaffCourier($pdo,42,'admin',$id,'assigned'),409),'new courier dispatch requires bank confirmation');
+$pay = static function(string $action,array $data) use ($pdo,$id): void {
+    $model=payState($pdo,$id);
+    payApply($pdo,$id,$data+['action'=>$action,'csrf'=>payCsrf(),'version'=>$model['version'],'quote'=>$model['quote']]);
+};
+$pay('set_price',['price'=>'12000.00']);
+$pay('attach',['bank'=>'kaspi','url'=>'https://pay.kaspi.kz/pay/fixture-shop']);
+loginAs(1,'client');
+$pay('choose',['bank'=>'kaspi']);
+$pay('submit',['receipt_ref'=>'FIXTURE-RECEIPT']);
+loginAs(42,'admin');
+$pay('confirm',['bank_ref'=>'FIXTURE-BANK-001']);
+expect(payState($pdo,$id)['accepted_at']!==null,'verified repair application can proceed to courier collection');
 loginAs(3,'master');
 repairStatement($pdo,"UPDATE requests SET status='Жойылды' WHERE id=?",[$id]);
 expect(rejected(fn()=>repairStaffCourier($pdo,3,'master',$id,'assigned'),409),'cancelled request cannot dispatch a courier');

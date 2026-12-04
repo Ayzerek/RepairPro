@@ -49,6 +49,24 @@ function repairCheckStaff(PDO $pdo, int $id, string $role): void
     repairCheckRole($pdo,$id,$role);
 }
 
+/** Check the handoff while holding the same request lock as the status update. */
+function repairLockStatusChange(PDO $pdo, int $id, string $status, ?int $assignedMaster = null): void
+{
+    $row = repairStatement($pdo, "SELECT r.master_id, r.payment_required, r.accepted_at, d.delivery_method, d.received_at
+        FROM requests r LEFT JOIN repair_service_details d ON d.request_id=r.id
+        WHERE r.id=? FOR UPDATE", [$id])->fetch(PDO::FETCH_ASSOC);
+    if (!$row || ($assignedMaster !== null && (int)$row['master_id'] !== $assignedMaster)) {
+        throw new RepairServiceError('Өзіңізге бекітілген өтінімді таңдаңыз.', 404);
+    }
+    if ($row['payment_required'] && $row['accepted_at'] === null && $status !== REPAIR_NEW) {
+        throw new RepairServiceError('Банк төлемі расталған соң өтінім қабылданады.', 409);
+    }
+    if ($row['delivery_method'] === 'courier' && $row['received_at'] === null
+        && !in_array($status, [REPAIR_NEW, 'Алып келуді күтуде'], true)) {
+        throw new RepairServiceError('Құрылғы әлі сервиске қабылданбаған. Курьер жеткізген соң қабылдауды растаңыз.', 409);
+    }
+}
+
 function repairText(mixed $value, int $min, int $max, string $label): string
 {
     $value = is_string($value) ? trim($value) : '';
@@ -107,7 +125,8 @@ function repairRows(PDO $pdo, string $condition, array $params, bool $lock = fal
     $device = repairDeviceSelect($pairs,0);
     $problem = repairDeviceSelect($pairs,1);
     $image = $hasImage ? 'COALESCE(d.image_path,r.image_path)' : 'd.image_path';
-    $sql = "SELECT r.id,r.client_id,r.master_id,r.status,r.created_at,r.bring_date,r.agreed_price,
+    $sql = "SELECT r.id,r.client_id,r.master_id,r.status,r.created_at,r.bring_date,r.agreed_price,r.payment_required,r.accepted_at,
+        COALESCE(p.stage,'unselected') AS payment_stage,p.price_set_at,p.owner_price,
         $device AS device,$problem AS problem,u.full_name AS client_name,
         d.qr_token,d.booking_at,d.symptom,d.started,d.tried,d.delivery_method,d.courier_address,
         d.courier_phone,d.courier_note,d.courier_status,$image AS image_path,d.received_at,
@@ -119,6 +138,7 @@ function repairRows(PDO $pdo, string $condition, array $params, bool $lock = fal
          'Р”Р°Р№С‹РЅ','РљР»РёРµРЅС‚РєРµ Р±РµСЂС–Р»РґС–','Жойылды','Күші жойылды','Бас тартылды'))
          AS warranty_active_claim_count,CURRENT_DATE AS today
         FROM requests r LEFT JOIN users u ON u.id=r.client_id
+        LEFT JOIN repair_payments p ON p.request_id=r.id
         LEFT JOIN repair_service_details d ON d.request_id=r.id
         WHERE $condition ORDER BY r.created_at DESC,r.id DESC";
     $rows = repairStatement($pdo,$sql.($lock?' FOR UPDATE':''),$params)->fetchAll(PDO::FETCH_ASSOC);
@@ -127,6 +147,10 @@ function repairRows(PDO $pdo, string $condition, array $params, bool $lock = fal
             if ($row[$key] !== null) $row[$key] = (int)$row[$key];
         }
         $row['agreed_price'] = (float)$row['agreed_price'];
+        $row['payment_required'] = (bool)$row['payment_required'];
+        $awaitingPayment = $row['payment_required'] && $row['accepted_at'] === null;
+        $row['needs_price'] = $row['agreed_price'] <= 0 || ($row['payment_required'] &&
+            ($row['price_set_at'] === null || (float)$row['owner_price'] !== $row['agreed_price']));
         $row['slot_time'] = $row['booking_at'] === null ? null : substr($row['booking_at'],11,5);
         // Older clients may change only requests.bring_date. The unique reservation
         // is authoritative for every desktop display of a booked pickup or drop-off.
@@ -139,11 +163,14 @@ function repairRows(PDO $pdo, string $condition, array $params, bool $lock = fal
         $row['can_claim'] = $row['is_finished'] && $row['warranty_until'] !== null &&
             $row['warranty_until'] >= $row['today'] && $row['warranty_active_claim_count'] === 0;
         $row['can_edit'] = $row['status'] === REPAIR_NEW && !$row['received_at'] &&
+            (!$row['payment_required'] || ($row['price_set_at'] === null && $row['accepted_at'] === null)) &&
+            $row['payment_stage'] === 'unselected' &&
             in_array($row['courier_status'],[null,'requested'],true);
         $row['can_update_courier'] = $row['delivery_method'] === 'courier' && !$row['received_at']
+            && (!$awaitingPayment || $row['courier_status'] !== 'requested')
             && in_array($row['status'],[REPAIR_NEW,'Алып келуді күтуде'],true)
             && in_array($row['courier_status'],['requested','assigned','picked_up'],true);
-        $row['can_receive'] = !$row['received_at'] && in_array($row['status'],[REPAIR_NEW,'Алып келуді күтуде'],true) &&
+        $row['can_receive'] = !$awaitingPayment && !$row['received_at'] && in_array($row['status'],[REPAIR_NEW,'Алып келуді күтуде'],true) &&
             ($row['delivery_method'] !== 'courier' || in_array($row['courier_status'],['picked_up','delivered'],true));
         unset($row['today'],$row['symptom'],$row['started'],$row['tried']);
     }
@@ -423,6 +450,7 @@ function repairClaim(PDO $pdo,int $clientId,int $parentId,string $problem): int
         $parent=repairRows($pdo,'r.id=? AND r.client_id=?',[$parentId,$clientId],true)[0] ?? null;
         if (!$parent || !$parent['can_claim']) throw new RepairServiceError('Бұл кепілдік бойынша өтінім тіркеу мүмкін емес.',409);
         $id=repairInsertRequest($pdo,$clientId,$parent['device'],$problem,null,null);
+        repairStatement($pdo,'UPDATE requests SET payment_required=0 WHERE id=?',[$id]);
         repairStatement($pdo,'UPDATE repair_service_details SET warranty_parent_id=? WHERE request_id=?',[$parentId,$id]);
         return $id;
     });

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/db2.php';
 require_once __DIR__ . '/repair_service.php';
+require_once __DIR__ . '/desktop_assets/payment_view.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); }
 $viewer = rpRequireRoles($pdo, ['client']);
@@ -138,7 +139,7 @@ if ($post) {
             $fields['image_path'] = $photo;
             $newId = repairCreate($pdo, $clientId, $fields);
             $photo = null;
-            $_SESSION['rp_service_flash'] = 'Өтінім тіркелді. Құрылғыны тапсырғанда қабылдау талонын көрсетіңіз.';
+            $_SESSION['rp_service_flash'] = 'Өтінім тіркелді. Орталық иесі ақауды қарап, жөндеу бағасын қояды.';
             rpRedirect($newId);
         } elseif ($action === 'change' && $item && $view === 'change') {
             $fields = $draft;
@@ -184,7 +185,8 @@ $courierLabels = ['requested'=>'Сұраныс берілді','assigned'=>'Ку
 $tracking = $view==='ticket' && $item['delivery_method']==='courier' ? courierClientState($pdo,$clientId,$id) : null;
 $eventLabels = $courierLabels + ['received'=>'Сервис құрылғыны қабылдады','cancelled'=>'Курьерден бас тартылды',
     'sharing_started'=>'Курьер орналасқан жерін бөлісе бастады','sharing_stopped'=>'Орналасқан жерді бөлісу тоқтатылды',
-    'invite_issued'=>'Курьерге сілтеме берілді','invite_revoked'=>'Курьер сілтемесі жабылды'];
+    'invite_issued'=>'Курьерге сілтеме берілді','invite_revoked'=>'Курьер сілтемесі жабылды',
+    'pickup_reopened'=>'Құрылғыны алып кету қайта ашылды'];
 ?>
 <!doctype html>
 <html lang="kk">
@@ -249,7 +251,7 @@ $eventLabels = $courierLabels + ['received'=>'Сервис құрылғыны қ
 <?php elseif ($view === 'requests'): ?>
 <section class="card list">
 <?php if (!$requests): ?><h2>Әзірге өтінім жоқ</h2><p class="muted">Сервиске қабылдау уақытын «Жаңа өтінім» арқылы таңдаңыз.</p><?php endif; ?>
-<?php foreach ($requests as $r): ?><a class="requestrow" href="?id=<?= (int)$r['id'] ?>"><span class="list-icon"><?= rpIcon($r['delivery_method']==='courier'?'courier':'orders') ?></span><div class="list-device"><small><?= rpTicket((int)$r['id']) ?></small><strong><?= rpHtml($r['device']) ?></strong></div><span class="list-date"><?= rpHtml(rpDate($r['bring_date'])) ?> <?= rpHtml($r['slot_time'] ?? '') ?></span><span class="badge"><?= rpHtml($r['status']) ?></span><span class="list-arrow" aria-hidden="true"><?= rpIcon('arrow') ?></span></a><?php endforeach; ?>
+<?php foreach ($requests as $r): ?><a class="requestrow" href="?id=<?= (int)$r['id'] ?>"><span class="list-icon"><?= rpIcon($r['delivery_method']==='courier'?'courier':'orders') ?></span><div class="list-device"><small><?= rpTicket((int)$r['id']) ?></small><strong><?= rpHtml($r['device']) ?></strong><span><?= rpHtml(rpPayOrderPrice($r)) ?></span></div><span class="list-date"><?= rpHtml(rpDate($r['bring_date'])) ?> <?= rpHtml($r['slot_time'] ?? '') ?></span><span class="badge"><?= rpHtml(!empty($r['payment_required']) ? rpPayOrderLabel($r) : $r['status']) ?></span><span class="list-arrow" aria-hidden="true"><?= rpIcon('arrow') ?></span></a><?php endforeach; ?>
 </section>
 <?php elseif ($view === 'ticket'): ?>
 <div class="ticketgrid"><div>
@@ -258,11 +260,13 @@ $eventLabels = $courierLabels + ['received'=>'Сервис құрылғыны қ
 <?php $image = $item['image_path'] ?? ''; if (is_string($image) && preg_match('~^uploads/([\p{L}\p{N}_. -]+\.(?:jpe?g|png|gif|webp))$~iuD', $image, $photoMatch)): ?>
 <a href="uploads/<?= rawurlencode($photoMatch[1]) ?>"><img class="device-photo" src="uploads/<?= rawurlencode($photoMatch[1]) ?>" alt="Өтінімге тіркелген құрылғының суреті" loading="lazy"></a>
 <?php endif; ?>
-<dl><dt>Тапсыру тәсілі</dt><dd><?= $item['delivery_method']==='courier'?'Курьер арқылы':'Сервиске әкелу' ?></dd>
+<dl><dt>Жөндеу бағасы</dt><dd><?= rpHtml(rpPayOrderPrice($item)) ?></dd>
+<?php if (!rpPayNeedsPrice($item)): ?><dt>Тапсырыс күйі</dt><dd><?= rpHtml(rpPayOrderLabel($item)) ?></dd><?php endif; ?>
+<dt>Тапсыру тәсілі</dt><dd><?= $item['delivery_method']==='courier'?'Курьер арқылы':'Сервиске әкелу' ?></dd>
 <dt>Қабылдау күні мен уақыты</dt><dd><?= rpHtml(rpDate($item['bring_date'])) ?> <?= rpHtml($item['slot_time'] ?? '') ?></dd>
 <?php if (!empty($item['received_at'])): ?><dt>Сервис қабылдады</dt><dd><?= rpHtml($item['received_at']) ?></dd><?php endif; ?>
 <?php if ($item['delivery_method']==='courier'): ?><dt>Курьердің күйі</dt><dd><?= rpHtml($courierLabels[$item['courier_status'] ?? ''] ?? 'Сұраныс берілді') ?></dd><dt>Мекенжай</dt><dd><?= rpHtml($item['courier_address']) ?></dd><dt>Телефон</dt><dd><?= rpHtml($item['courier_phone']) ?></dd><?php if ($item['courier_note']): ?><dt>Ескертпе</dt><dd><?= rpHtml($item['courier_note']) ?></dd><?php endif; endif; ?></dl>
-<div class="actions"><?php if (!empty($item['can_edit'])): ?><a class="btn ghost" href="?id=<?= $id ?>&amp;tab=change"><?= rpIcon('schedule') ?>Қабылдауды өзгерту</a><?php endif; ?>
+<div class="actions"><a class="btn ghost" href="payment.php?id=<?= $id ?>">Жөндеу төлемі</a><?php if (!empty($item['can_edit'])): ?><a class="btn ghost" href="?id=<?= $id ?>&amp;tab=change"><?= rpIcon('schedule') ?>Қабылдауды өзгерту</a><?php endif; ?>
 <?php if (!empty($item['received_at'])): ?><a class="btn ghost" href="service_document.php?id=<?= $id ?>&amp;type=intake"><?= rpIcon('reports') ?>Қабылдау актісі</a><?php endif; ?></div>
 </section>
 <?php if ($tracking): ?><section class="card tracking"><h2 class="section-title"><span class="title-icon"><?= rpIcon('courier') ?></span>Курьерді бақылау</h2>

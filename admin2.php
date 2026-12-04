@@ -102,10 +102,11 @@ if (!$isStockPost && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception('Деректер дұрыс емес');
                 }
 
-                $s = $pdo->prepare(
-                    "UPDATE requests SET status=? WHERE id=?"
-                );
-                $s->execute([$status, $id]);
+                require_once __DIR__.'/repair_service.php';
+                repairTransaction($pdo, function () use ($pdo, $id, $status) {
+                    repairLockStatusChange($pdo, $id, $status);
+                    repairStatement($pdo, 'UPDATE requests SET status=? WHERE id=?', [$status, $id]);
+                });
                 $success = 'Тапсырыс статусы өзгертілді.';
             }
 
@@ -142,6 +143,9 @@ if (!$isStockPost && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Журнал кестесі әлі жасалмаған болуы мүмкін.
             }
 
+        } catch (RepairServiceError $e) {
+            http_response_code($e->getCode());
+            $error = $e->getMessage();
         } catch (Throwable $e) {
             $error = $e->getMessage();
         }
@@ -150,6 +154,8 @@ if (!$isStockPost && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // Негізгі статистика
 require_once __DIR__.'/admin_report_data.php';
+require_once __DIR__.'/desktop_assets/payment_view.php';
+require_once __DIR__.'/payment_service.php';
 $statusGroups = rpReportStatusGroups($pdo);
 $totalOrders = array_sum(array_column($statusGroups, 'count'));
 $newOrders = $statusGroups['Жаңа']['count'] ?? 0;
@@ -173,10 +179,13 @@ $warehouse = in_array($page, ['inventory','notifications'], true) ? rpInventoryO
 $inventory = $warehouse['items'] ?? [];
 
 $requests = $pdo->query(
-    "SELECT r.*, c.full_name AS client_name, m.full_name AS master_name
+    "SELECT r.*, r.status AS repair_status, c.full_name AS client_name, m.full_name AS master_name,
+        p.price_set_at, p.owner_price, COALESCE(p.stage,'unselected') AS stage, d.courier_status, d.received_at, d.warranty_parent_id
      FROM requests r
      LEFT JOIN users c ON r.client_id=c.id
      LEFT JOIN users m ON r.master_id=m.id
+     LEFT JOIN repair_payments p ON p.request_id=r.id
+     LEFT JOIN repair_service_details d ON d.request_id=r.id
      ORDER BY r.id DESC" . ($page === 'dashboard' ? ' LIMIT 5' : '')
 )->fetchAll(PDO::FETCH_ASSOC);
 
@@ -214,6 +223,7 @@ $groups = [
     ],
     'Есеп және бақылау' => [
         ['finance','Қаржы','?page=finance','finance'],
+        ['payments','Төлемдер','payment.php','finance'],
         ['reports','Есеп беру','?page=reports','reports'],
         ['logs','Әрекеттер тарихы','?page=logs','logs']
     ]
@@ -274,15 +284,15 @@ $localDate = $today->format('j').' '.$months[(int)$today->format('n') - 1].' '.$
 
 <?php elseif ($page==='orders'): ?>
 <section class="staff-panel"><div class="panel-heading"><h2>Барлық тапсырыстар</h2><span class="record-count"><?=$totalOrders?> тапсырыс</span></div>
-<div class="table-wrap"><table class="orders-table"><thead><tr><th>Нөмірі</th><th>Клиент</th><th>Құрылғы және ақау</th><th>Шебер</th><th>Күйі</th><th>Басқару</th></tr></thead><tbody>
-<?php foreach($requests as $r): $id=(int)$r['id']; ?><tr>
-<td><a class="order-id" href="staff_service.php?view=orders&amp;id=<?=$id?>">RP-<?=str_pad((string)$id,4,'0',STR_PAD_LEFT)?></a></td>
-<td><?=h($r['client_name'])?></td><td><strong><?=h($r['device'] ?? $r['device_type'] ?? '')?></strong><small class="cell-note"><?=h($r['problem'] ?? $r['description'] ?? '')?></small></td><td><?=h($r['master_name']??'Тағайындалмаған')?></td><td><?=adminStatus($r['status'])?></td><td>
+<div class="table-wrap"><table class="orders-table"><thead><tr><th>Нөмірі</th><th>Клиент</th><th>Құрылғы және ақау</th><th>Жөндеу бағасы</th><th>Шебер</th><th>Күйі</th><th>Басқару</th></tr></thead><tbody>
+<?php foreach($requests as $r): $id=(int)$r['id']; $needsQuote=rpPayNeedsPrice($r) && payCanPrice($r); ?><tr>
+<td><a class="order-id" href="staff_service.php?view=orders&amp;id=<?=$id?>">RP-<?=str_pad((string)$id,4,'0',STR_PAD_LEFT)?></a><div class="cell-note"><a class="<?= $needsQuote ? 'action' : 'text-link' ?>" href="payment.php?id=<?=$id?>"><?= $needsQuote ? 'Баға қою' : 'Төлемді көру' ?></a></div></td>
+<td><?=h($r['client_name'])?></td><td><strong><?=h($r['device'] ?? $r['device_type'] ?? '')?></strong><small class="cell-note"><?=h($r['problem'] ?? $r['description'] ?? '')?></small></td><td><?= h(rpPayOrderPrice($r)) ?></td><td><?=h($r['master_name']??'Тағайындалмаған')?></td><td><?=adminStatus($r['status'])?></td><td>
 <form method="post" class="table-form"><input type="hidden" name="csrf_token" value="<?=h($csrf)?>"><input type="hidden" name="action" value="status"><input type="hidden" name="id" value="<?=$id?>">
 <select name="status" aria-label="Тапсырыстың күйі"><?php foreach(['Жаңа','Диагностика','Жөнделуде','Тексерілуде','Дайын','Клиентке берілді'] as $s): ?><option <?= $r['status']===$s ? 'selected' : '' ?> value="<?=h($s)?>"><?=h($s)?></option><?php endforeach ?></select><button>Сақтау</button></form>
 <form method="post" class="table-form"><input type="hidden" name="csrf_token" value="<?=h($csrf)?>"><input type="hidden" name="action" value="assign"><input type="hidden" name="id" value="<?=$id?>">
 <select name="master_id" aria-label="Шебер"><?php foreach($masters as $m): ?><option value="<?=(int)$m['id']?>" <?= ((int)$r['master_id']===(int)$m['id']) ? 'selected' : '' ?>><?=h($m['full_name'])?></option><?php endforeach ?></select><button <?=!$masters ? 'disabled' : ''?>>Бекіту</button></form>
-</td></tr><?php endforeach; if (!$requests) noRows(6,'Әзірге тапсырыс жоқ.'); ?>
+</td></tr><?php endforeach; if (!$requests) noRows(7,'Әзірге тапсырыс жоқ.'); ?>
 </tbody></table></div></section>
 
 <?php elseif ($page==='clients' || $page==='masters'):

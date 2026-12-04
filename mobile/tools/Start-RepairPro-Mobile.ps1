@@ -111,16 +111,34 @@ $route = '/RepairPro/mobile_api\.php'
 $url = "https://${LanIp}:$Port/RepairPro/mobile_api.php"
 if ($FullSite) {
     $url = "https://${LanIp}:$Port/RepairPro/login2.php"
-    $pages = '(?:login2|register|logout2|client2|client_service|master2|admin2|staff_service|act2|service_document|admin_report|master_documents|stats_data|courier_track)\.php'
+    $pages = '(?:login2|register|logout2|client2|client_service|payment|master2|admin2|staff_service|act2|service_document|admin_report|master_documents|stats_data|courier_track)\.php'
     $assets = '(?:desktop_assets|staff_assets|service_assets)/(?:[\w-]+/)*[\w.-]+\.(?:css|js|svg|woff2|png|gif|jpe?g|webp)'
     $route = "/RepairPro/(?:$pages|$assets|docs/RepairPro-guide\.docx|uploads/[^/]+\.(?:jpe?g|png|gif|webp))"
 } else {
+    $configPath = Join-Path $state 'android-config.json'
+    $alternate = ''
+    if (Test-Path -LiteralPath $configPath) {
+        $old = [IO.File]::ReadAllText($configPath) | ConvertFrom-Json
+        foreach ($entry in @($old.REPAIRPRO_SITE, $old.REPAIRPRO_SITE_ALTERNATE)) {
+            if (!$entry -or $entry -notmatch '^https://(\d{1,3}(?:\.\d{1,3}){3}):8445/RepairPro/login2\.php$') { continue }
+            $knownIp = $Matches[1]
+            $candidate = [Net.IPAddress]::None
+            if ($knownIp -eq $LanIp -or ![Net.IPAddress]::TryParse($knownIp,[ref]$candidate)) { continue }
+            $octet = $candidate.GetAddressBytes()
+            if ($octet[0] -eq 10 -or ($octet[0] -eq 192 -and $octet[1] -eq 168) -or
+                    ($octet[0] -eq 172 -and $octet[1] -ge 16 -and $octet[1] -le 31)) {
+                $alternate = $entry
+                break
+            }
+        }
+    }
     $defines = [ordered]@{
         REPAIRPRO_API = $url
         REPAIRPRO_SITE = "https://${LanIp}:8445/RepairPro/login2.php"
+        REPAIRPRO_SITE_ALTERNATE = $alternate
         REPAIRPRO_CA_DER = [Convert]::ToBase64String([IO.File]::ReadAllBytes($der))
     } | ConvertTo-Json
-    Write-Utf8 (Join-Path $state 'android-config.json') $defines
+    Write-Utf8 $configPath $defines
     if ($AndroidConfigPath) { Write-Utf8 ([IO.Path]::GetFullPath($AndroidConfigPath)) $defines }
 }
 

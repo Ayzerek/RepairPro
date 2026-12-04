@@ -97,26 +97,42 @@ function clientDetails(PDO $pdo): array
     return ['id'=>$client['id'], 'full_name'=>$client['full_name']];
 }
 
-function requestColumns(PDO $pdo): array
+function mobileRequestSchema(PDO $pdo): array
 {
-    $stmt = $pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'requests'
-        AND COLUMN_NAME IN ('device', 'problem', 'device_type', 'description')");
-    $names = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    // The standalone mobile installation predates the desktop service and payment migrations.
+    $names = $pdo->query("SELECT CONCAT(TABLE_NAME,'.',COLUMN_NAME) FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA=DATABASE() AND (
+            (TABLE_NAME='requests' AND COLUMN_NAME IN ('device','problem','device_type','description','payment_required','accepted_at'))
+            OR (TABLE_NAME='repair_payments' AND COLUMN_NAME IN ('stage','price_set_at','owner_price'))
+            OR (TABLE_NAME='repair_payment_links' AND COLUMN_NAME='request_id')
+            OR (TABLE_NAME='repair_service_details' AND COLUMN_NAME IN ('received_at','courier_status'))
+        )")->fetchAll(PDO::FETCH_COLUMN);
+    $schema = array_fill_keys($names, true);
     // Prefer the repository's database.sql names when both complete pairs exist.
     foreach ([['device', 'problem'], ['device_type', 'description']] as [$device, $problem]) {
-        if (in_array($device, $names, true) && in_array($problem, $names, true)) {
-            return [$device, $problem];
+        if (isset($schema["requests.$device"], $schema["requests.$problem"])) {
+            $schema['fields'] = [$device, $problem];
+            return $schema;
         }
     }
     throw new RuntimeException('Unsupported requests table');
 }
 
-function listRequests(PDO $pdo, int $clientId, array $columns): array
+function listRequests(PDO $pdo, int $clientId, array $schema): array
 {
-    [$device, $problem] = $columns;
-    $stmt = $pdo->prepare("SELECT id, $device AS device, $problem AS problem, status, created_at, bring_date, agreed_price
-        FROM requests WHERE client_id = ? ORDER BY created_at DESC, id DESC");
+    [$device, $problem] = $schema['fields'];
+    $price = 'r.agreed_price';
+    $join = '';
+    if (isset($schema['requests.payment_required'])) {
+        $price = 'CASE WHEN r.payment_required=1 THEN 0 ELSE r.agreed_price END';
+        if (isset($schema['repair_payments.price_set_at'], $schema['repair_payments.owner_price'])) {
+            $join = 'LEFT JOIN repair_payments p ON p.request_id=r.id';
+            $price = 'CASE WHEN r.payment_required=1 AND (p.price_set_at IS NULL OR NOT (p.owner_price <=> r.agreed_price))
+                THEN 0 ELSE r.agreed_price END';
+        }
+    }
+    $stmt = $pdo->prepare("SELECT r.id,r.$device AS device,r.$problem AS problem,r.status,r.created_at,r.bring_date,$price AS agreed_price
+        FROM requests r $join WHERE r.client_id=? ORDER BY r.created_at DESC,r.id DESC");
     $stmt->execute([$clientId]);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as &$row) {
@@ -170,21 +186,47 @@ function bringDate(PDO $pdo, mixed $value, ?string $previous = null, bool $editi
     return $value . ' 00:00:00';
 }
 
-function updateRequest(PDO $pdo, int $clientId, array $input, array $columns): void
+function lockMobileRequest(PDO $pdo, int $clientId, int $id, array $schema): array
+{
+    // The owner price and bank review actions lock this same request before changing payment data.
+    $accepted = isset($schema['requests.accepted_at']) ? 'accepted_at' : 'NULL AS accepted_at';
+    $stmt = $pdo->prepare("SELECT bring_date,$accepted FROM requests
+        WHERE id=? AND client_id=? AND status=? FOR UPDATE");
+    $stmt->execute([$id, $clientId, NEW_REQUEST]);
+    $record = $stmt->fetch(PDO::FETCH_ASSOC);
+    $denied = 'Бұл өтінімді өзгерту немесе өшіру мүмкін емес.';
+    if (!$record || $record['accepted_at'] !== null) {
+        throw new MobileApiError($denied, 409);
+    }
+    if (isset($schema['repair_payments.stage'])) {
+        $issuedPrice = isset($schema['repair_payments.price_set_at']) ? ' OR price_set_at IS NOT NULL' : '';
+        $stmt = $pdo->prepare("SELECT request_id FROM repair_payments
+            WHERE request_id=? AND (stage<>'unselected' $issuedPrice) FOR UPDATE");
+        $stmt->execute([$id]);
+        if ($stmt->fetchColumn() !== false) throw new MobileApiError($denied, 409);
+    }
+    if (isset($schema['repair_payment_links.request_id'])) {
+        $stmt = $pdo->prepare('SELECT request_id FROM repair_payment_links WHERE request_id=? LIMIT 1 FOR UPDATE');
+        $stmt->execute([$id]);
+        if ($stmt->fetchColumn() !== false) throw new MobileApiError($denied, 409);
+    }
+    if (isset($schema['repair_service_details.received_at'], $schema['repair_service_details.courier_status'])) {
+        $stmt = $pdo->prepare("SELECT request_id FROM repair_service_details WHERE request_id=?
+            AND (received_at IS NOT NULL OR courier_status NOT IN ('requested')) FOR UPDATE");
+        $stmt->execute([$id]);
+        if ($stmt->fetchColumn() !== false) throw new MobileApiError($denied, 409);
+    }
+    return $record;
+}
+
+function updateRequest(PDO $pdo, int $clientId, array $input, array $schema): void
 {
     $id = requestId($input);
     [$device, $problem] = requestFields($input);
-    // Keep the status and the original appointment time stable while editing.
     $pdo->beginTransaction();
-    $stmt = $pdo->prepare('SELECT bring_date FROM requests
-        WHERE id = ? AND client_id = ? AND status = ? FOR UPDATE');
-    $stmt->execute([$id, $clientId, NEW_REQUEST]);
-    $record = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$record) {
-        throw new MobileApiError('Бұл өтінімді өзгерту мүмкін емес.', 409);
-    }
+    $record = lockMobileRequest($pdo, $clientId, $id, $schema);
     $date = bringDate($pdo, $input['bring_date'], $record['bring_date'], true);
-    [$deviceColumn, $problemColumn] = $columns;
+    [$deviceColumn, $problemColumn] = $schema['fields'];
     $stmt = $pdo->prepare("UPDATE requests SET $deviceColumn = ?, $problemColumn = ?, bring_date = ?
         WHERE id = ? AND client_id = ? AND status = ?");
     $stmt->execute([$device, $problem, $date, $id, $clientId, NEW_REQUEST]);
@@ -199,7 +241,7 @@ function handleRequest(PDO $pdo, array $input): array
     }
     $client = clientDetails($pdo);
     $clientId = (int) $client['id'];
-    $columns = requestColumns($pdo);
+    $schema = mobileRequestSchema($pdo);
     switch ($input['action']) {
         case 'login':
         case 'list':
@@ -207,25 +249,26 @@ function handleRequest(PDO $pdo, array $input): array
         case 'create':
             [$device, $problem] = requestFields($input);
             $date = bringDate($pdo, $input['bring_date']);
-            [$deviceColumn, $problemColumn] = $columns;
+            [$deviceColumn, $problemColumn] = $schema['fields'];
             $stmt = $pdo->prepare("INSERT INTO requests (client_id, $deviceColumn, $problemColumn, bring_date, status)
                 VALUES (?, ?, ?, ?, ?)");
             $stmt->execute([$clientId, $device, $problem, $date, NEW_REQUEST]);
             break;
         case 'update':
-            updateRequest($pdo, $clientId, $input, $columns);
+            updateRequest($pdo, $clientId, $input, $schema);
             break;
         case 'delete':
+            $id = requestId($input);
+            $pdo->beginTransaction();
+            lockMobileRequest($pdo, $clientId, $id, $schema);
             $stmt = $pdo->prepare('DELETE FROM requests WHERE id = ? AND client_id = ? AND status = ?');
-            $stmt->execute([requestId($input), $clientId, NEW_REQUEST]);
-            if ($stmt->rowCount() !== 1) {
-                throw new MobileApiError('Бұл өтінімді өшіру мүмкін емес.', 409);
-            }
+            $stmt->execute([$id, $clientId, NEW_REQUEST]);
+            $pdo->commit();
             break;
         default:
             throw new MobileApiError('Сұралған әрекет белгісіз.', 400);
     }
-    return ['ok' => true, 'name' => $client['full_name'], 'requests' => listRequests($pdo, $clientId, $columns)];
+    return ['ok' => true, 'name' => $client['full_name'], 'requests' => listRequests($pdo, $clientId, $schema)];
 }
 
 try {

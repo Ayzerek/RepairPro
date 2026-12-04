@@ -161,6 +161,13 @@ def check_populated(page, host, sql):
         if name in ('orders','service_orders'):
             for item in ('Қызыл құрылғы','Көк құрылғы','Сары құрылғы','Жасыл құрылғы','Күлгін құрылғы'):
                 assert item in text,(name,item)
+        if name=='orders':
+            assert data_row(paper,'RP-1101')[-1] == 'Баға есептелуде'
+            sql('UPDATE requests SET agreed_price=0 WHERE id=1101')
+            try:
+                assert data_row(report(page,host,name),'RP-1101')[-1] == 'Баға есептелуде'
+            finally:
+                sql('UPDATE requests SET agreed_price=15000 WHERE id=1101')
         if name=='masters': assert 'Шебер Әсия' in text and 'Рұқсатсыз шебер' not in text
         if name=='clients': assert 'Ескі клиент' in text and 'Клиент Әсет' in text
         if name=='finance':
@@ -320,6 +327,7 @@ def run(args):
                 for section in SECTIONS:
                     paper=report(page,host,section)
                     assert paper.locator('.report-empty').count()==1,section
+                    if section=='finance': assert_totals(paper,{'Келісілген сома':0})
                 print('PASS all fifteen owner reports have explicit empty states',flush=True)
                 seed(sql,hashed,approve)
                 access_checks(browser,owner,host,password)

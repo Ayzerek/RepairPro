@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/db2.php';
 require_once __DIR__.'/auth.php';
+require_once __DIR__.'/desktop_assets/payment_view.php';
 if (session_status() !== PHP_SESSION_ACTIVE) session_start();
 header('Cache-Control: private, no-store, max-age=0');
 header('Referrer-Policy: no-referrer');
@@ -19,9 +20,10 @@ $scope = match ($viewer['role']) {
 };
 $args = [$id];
 if ($scope !== '') $args[] = $viewer['id'];
-$stmt = $pdo->prepare("SELECT r.*,c.full_name AS client_name,c.phone AS client_phone,
+$stmt = $pdo->prepare("SELECT r.*,p.price_set_at,p.owner_price,c.full_name AS client_name,c.phone AS client_phone,
     m.full_name AS master_name,m.phone AS master_phone FROM requests r
     JOIN users c ON c.id=r.client_id LEFT JOIN users m ON m.id=r.master_id
+    LEFT JOIN repair_payments p ON p.request_id=r.id
     WHERE r.id=?$scope");
 $stmt->execute($args);
 $req = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -29,13 +31,15 @@ if (!$req) {
     http_response_code(404);
     exit('Құжат табылмады.');
 }
-$amount = ($req['agreed_price'] ?? null) === null ? 'Келісілмеген' : number_format((float)$req['agreed_price'], 2, ',', ' ') . ' ₸';
+$amount = rpPayOrderPrice($req);
 if ($type === 'agreement') {
     $doc_title = "ЖӨНДЕУГЕ КЕЛІСІМ ЖӘНЕ ҚҰРЫЛҒЫНЫ ҚАБЫЛДАУ АКТІСІ";
     $note_text = "Клиент қол қою арқылы диагностикаға және көрсетілген ақауларды жөндеуге келісім береді.";
 } elseif ($type === 'payment') {
     $doc_title = "ЖӨНДЕУ ҮШІН ТӨЛЕМ ШОТЫ";
-    $note_text = "Шот өтінімде көрсетілген келісілген жөндеу бағасы бойынша жасалды.";
+    $note_text = !rpPayNeedsPrice($req)
+        ? "Жөндеу ақысын клиент кабинетіндегі банк сілтемесі арқылы төлеуге болады."
+        : "Әкімші ақау сипаттамасын қарап, жөндеу бағасын енгізген соң төлем қолжетімді болады.";
 } else {
     $type = 'completion';
     $doc_title = "ҚҰРЫЛҒЫНЫ ЖӨНДЕЛУЛІ КҮЙДЕ АЛҒАНЫ ТУРАЛЫ РАСТАУ АКТІСІ";
